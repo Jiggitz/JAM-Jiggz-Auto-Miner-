@@ -79,7 +79,7 @@ function publicStatus() {
   const s = store.get();
   return {
     started: state.started, mode: state.mode, phase: state.phase, reason: state.reason, resumeInMs: state.resumeInMs,
-    busy: state.busy, restarts: state.restarts, miningSince: state.miningSince, problem: state.problem,
+    worker: s.worker.trim(), busy: state.busy, restarts: state.restarts, miningSince: state.miningSince, problem: state.problem,
     wildrig: state.wildrig, stats: stats.snapshot(), sensors: state.sensors,
     sensorsFresh: Date.now() - state.sensorsAt < 15000,
     system: { cpuLoad: cpuLoad(), memUsed: 1 - os.freemem() / os.totalmem() },
@@ -300,35 +300,52 @@ async function releaseWildRig() {
 }
 
 async function testConfig() {
-  const built = argvWith({}, ['--print-time', '10']);
+  const s = store.get();
+  const viaPool = pool.isSupportedPool(s.url);
+  // On a pool JAM can read, the test mines as worker TEST and waits for the pool to list it.
+  const built = argvWith(viaPool ? { worker: 'TEST' } : {}, ['--print-time', '10']);
   if (!built.ok) return { ok: false, message: built.errors.map((e) => e.message).join(' ') };
   await takeWildRig('test');
   const local = new OutputStats();
   const seen = [];
   let verdict = null;
-  pushLine('[JAM] Test run: starting WildRig for up to 60 seconds...', 'jam');
+  const limit = viaPool ? 120000 : 60000;
+  let poolTimer = null;
+  pushLine(`[JAM] Test run: starting WildRig for up to ${limit / 1000} seconds${viaPool ? ' as worker TEST' : ''}...`, 'jam');
   try {
     testRun = runOnce(state.wildrig.exe, built.argv, {
       cwd: state.wildrig.dir,
-      timeoutMs: 60000,
+      timeoutMs: limit,
       onLine: (line) => {
         pushLine(line);
         seen.push(stripAnsi(line));
         local.feed(line);
-        if (!verdict && (local.accepted > 0 || local.total() > 0)) {
-          verdict = { ok: true, message: local.accepted > 0 ? 'Connected, and the pool accepted a share.' : 'WildRig connected and is hashing.' };
+        if (!verdict && !viaPool && local.accepted > 0) {
+          verdict = { ok: true, message: 'Connected, and the pool accepted a share.' };
           testRun.stop();
         }
       },
     });
+    if (viaPool) {
+      poolTimer = setInterval(async () => {
+        const account = await pool.fetchAccount((u, o) => net.fetch(u, o), s.user).catch(() => null);
+        if (verdict || !account || !testRun) return;
+        if (pool.workerNames(account).includes('TEST')) {
+          const rate = pool.workerHashrate(account, 'TEST');
+          verdict = { ok: true, message: rate ? `Connected. The pool sees this PC mining at ${pool.formatHashrate(rate)}.` : 'Connected. The pool lists this PC as a worker.' };
+          testRun.stop();
+        }
+      }, 10000);
+    }
     const result = await testRun.done;
     if (verdict) return verdict;
     if (result.failed) return { ok: false, message: 'WildRig could not be started. Antivirus software may be blocking it.' };
     if (!result.timedOut) return { ok: false, message: `WildRig closed by itself (code ${result.code}). ${local.lastError || seen.filter(Boolean).slice(-1)[0] || ''}`.trim() };
-    if (local.lastError) return { ok: false, message: `No hashrate after 60 seconds. Last problem: ${local.lastError}` };
-    if (local.connected) return { ok: true, message: 'WildRig reached the pool. No hashrate was reported within 60 seconds, which can be normal on a first start.' };
-    return { ok: false, message: 'Nothing confirmed a connection within 60 seconds. Check the Output tab.' };
+    if (viaPool) return { ok: false, message: `The pool did not list this PC within ${limit / 1000} seconds.${local.lastError ? ` Last problem: ${local.lastError}` : ' Check the WildRig output tab.'}` };
+    if (local.lastError) return { ok: false, message: `Nothing confirmed a connection. Last problem: ${local.lastError}` };
+    return { ok: false, message: `Nothing confirmed a connection within ${limit / 1000} seconds. Check the WildRig output tab.` };
   } finally {
+    clearInterval(poolTimer);
     testRun = null;
     pushLine('[JAM] Test run finished.', 'jam');
     await releaseWildRig();
@@ -336,33 +353,49 @@ async function testConfig() {
 }
 
 async function startBenchmark(opts) {
-  const s = store.save({ benchFrom: opts.from, benchTo: opts.to, benchStep: opts.step, benchSeconds: opts.seconds, benchWarmupSeconds: opts.warmup });
+  // The pool refreshes a worker's hashrate about every 2 minutes, so shorter steps can't be measured.
+  const poolTimed = pool.isSupportedPool(store.get().url);
+  const s = store.save({ benchFrom: opts.from, benchTo: opts.to, benchStep: opts.step, benchSeconds: poolTimed ? Math.max(150, Number(opts.seconds) || 0) : opts.seconds, benchWarmupSeconds: opts.warmup });
   const intensities = bench.intensityList(s.benchFrom, s.benchTo, s.benchStep);
   if (!intensities.length) return { ok: false, message: 'Enter a range to test, for example 1 to 8.' };
   const probeCheck = argvWith({ intensity: String(intensities[0]) });
   if (!probeCheck.ok) return { ok: false, message: probeCheck.errors.map((e) => e.message).join(' ') };
   await takeWildRig('benchmark');
   probe.start(state.wildrig.exe, 1000);
-  pushLine(`[JAM] Intensity Benchmark: testing ${intensities.join(', ')}.`, 'jam');
+  // Hashrate is read from the pool. Each step mines under its own worker name so a
+  // reading can only belong to that step. The saved worker name is never changed.
+  const viaPool = pool.isSupportedPool(s.url);
+  const fetchFn = (u, o) => net.fetch(u, o);
+  let suffix = '';
+  if (viaPool) {
+    const before = await pool.fetchAccount(fetchFn, s.user).catch(() => null);
+    const taken = new Set(before ? pool.workerNames(before) : []);
+    // If an earlier run's names are still listed, pick a letter that isn't.
+    for (const letter of ['', 'B', 'C', 'D', 'E']) { suffix = letter; if (!intensities.some((_, i) => taken.has(`TEST${i + 1}${letter}`))) break; }
+  }
+  const stepWorker = (i) => `TEST${i + 1}${suffix}`;
+  pushLine(`[JAM] Intensity Benchmark: testing ${intensities.join(', ')}${viaPool ? `, as workers ${stepWorker(0)} to ${stepWorker(intensities.length - 1)}` : ''}.`, 'jam');
   benchRun = bench.runBenchmark({
     intensities,
     warmupMs: s.benchWarmupSeconds * 1000,
     measureMs: s.benchSeconds * 1000,
-    runStep: (intensity, onLine) => {
-      pushLine(`[JAM] Benchmark: intensity ${intensity}`, 'jam');
-      const built = argvWith({ intensity: String(intensity) }, ['--print-time', '10']);
+    extraWaitMs: viaPool ? 120000 : 0,
+    readHashrate: viaPool ? async (i) => pool.workerHashrate(await pool.fetchAccount(fetchFn, s.user), stepWorker(i)) : null,
+    runStep: (intensity, onLine, i) => {
+      pushLine(`[JAM] Benchmark: intensity ${intensity}${viaPool ? ` as worker ${stepWorker(i)}` : ''}`, 'jam');
+      const built = argvWith(viaPool ? { intensity: String(intensity), worker: stepWorker(i) } : { intensity: String(intensity) }, ['--print-time', '10']);
       return runOnce(state.wildrig.exe, built.argv, { cwd: state.wildrig.dir, onLine });
     },
     onLine: (line) => pushLine(line),
     onReading: (cb) => { probe.on('reading', cb); return () => probe.off('reading', cb); },
-    onProgress: (info) => send('bench', { running: true, ...info, intensities }),
+    onProgress: (info) => send('bench', { running: true, ...info, intensities, viaPool }),
   });
   benchRun.promise.then(async (result) => {
     benchRun = null;
     probe.start(state.wildrig.exe, 2000);
     pushLine('[JAM] Intensity Benchmark finished.', 'jam');
     await releaseWildRig();
-    send('bench', { running: false, done: true, ...result, intensities });
+    send('bench', { running: false, done: true, ...result, intensities, viaPool });
   }).catch(async (err) => {
     benchRun = null;
     probe.start(state.wildrig.exe, 2000);
@@ -569,7 +602,9 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
   updateTray();
 
-  createWindow(!launchedAtLogin && !store.get().resumeAfterUpdate);
+  // Started by Windows: show the window unless "Start minimized" is on.
+  const startHidden = (launchedAtLogin && store.get().startMinimized) || store.get().resumeAfterUpdate;
+  createWindow(!startHidden);
   probe.start('', 2000);
   await stopLeftoverMiner(); // if JAM was closed abruptly last time
 

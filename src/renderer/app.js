@@ -18,7 +18,8 @@
   function svg(tag, attrs) { const el = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); return el; }
 
   const FORM = ['algo', 'url', 'user', 'worker', 'pass', 'intensity', 'custom', 'gpuList', 'tempLimit', 'backupUrl', 'backupUser'];
-  const TOGGLES = ['pauseWhenActive', 'pauseOnGpuUse', 'scheduleEnabled', 'startWithWindows', 'autoStartMining', 'autoUpdateWildRig'];
+  const TOGGLES = ['pauseWhenActive', 'pauseOnGpuUse', 'scheduleEnabled', 'startWithWindows', 'startMinimized', 'autoStartMining', 'autoUpdateWildRig'];
+  const NEEDS_STARTUP = ['startMinimized', 'autoStartMining'];
   const NUMBERS = ['resumeAfterMinutes', 'gpuThreshold', 'restartDelaySeconds', 'statsRefreshSeconds'];
 
   let settings = {};
@@ -101,10 +102,29 @@
     if (r && r.settings) settings = r.settings;
   }
   for (const k of FORM) {
-    $(`f-${k}`).addEventListener('input', schedulePreview);
-    $(`f-${k}`).addEventListener('change', () => { save({ [k]: $(`f-${k}`).value.trim() }); preview(); });
+    $(`f-${k}`).addEventListener('input', () => { schedulePreview(); markSaved(); });
   }
-  for (const k of TOGGLES) $(`s-${k}`).addEventListener('change', (e) => save({ [k]: e.target.checked }));
+  const isDirty = () => FORM.some((k) => $(`f-${k}`).value.trim() !== String(settings[k] ?? ''));
+  function markSaved(justSaved) {
+    const dirty = isDirty();
+    const el = $('saveState');
+    el.textContent = dirty ? 'Unsaved changes' : justSaved ? 'Saved' : '';
+    el.className = `muted small ${dirty ? 'unsaved' : ''}`;
+    $('saveBtn').disabled = !dirty;
+  }
+  /** Save the mining form. While mining, the miner restarts with the new settings. */
+  async function saveForm() {
+    const d = draft();
+    for (const k of FORM) { d[k] = d[k].trim(); $(`f-${k}`).value = d[k]; }
+    await save(d);
+    markSaved(true);
+    return preview();
+  }
+  $('saveBtn').addEventListener('click', saveForm);
+  document.querySelector('#tab-miner').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id.startsWith('f-')) saveForm(); });
+  // The two start-up options only mean something when JAM starts with Windows.
+  function syncStartup() { for (const k of NEEDS_STARTUP) { $(`s-${k}`).disabled = !settings.startWithWindows; $(`s-${k}`).closest('.switch').classList.toggle('off', !settings.startWithWindows); } }
+  for (const k of TOGGLES) $(`s-${k}`).addEventListener('change', async (e) => { await save({ [k]: e.target.checked }); syncStartup(); });
   for (const k of NUMBERS) $(`s-${k}`).addEventListener('change', async (e) => { await save({ [k]: Number(e.target.value) }); e.target.value = settings[k]; });
   $('s-scheduleStart').addEventListener('change', (e) => save({ scheduleStartMin: timeToMin(e.target.value) }));
   $('s-scheduleEnd').addEventListener('change', (e) => save({ scheduleEndMin: timeToMin(e.target.value) }));
@@ -125,9 +145,7 @@
     try {
       if (status && status.started) await jam.call('stop');
       else {
-        for (const k of FORM) settings[k] = $(`f-${k}`).value.trim();
-        await save(draft());
-        const p = await preview();
+        const p = await saveForm();
         if (!p.ok) { showTab('miner'); return; }
         await jam.call('start');
       }
@@ -192,7 +210,7 @@
   $('testBtn').addEventListener('click', async () => {
     const out = $('testResult');
     out.hidden = false; out.className = 'result'; out.textContent = 'Testing for up to 60 seconds…';
-    await save(draft());
+    await saveForm();
     const r = await jam.call('test');
     out.className = `result ${r.ok ? 'ok' : 'fail'}`;
     out.textContent = r.message;
@@ -220,6 +238,15 @@
   function tile(label, value, unit, sub) {
     return h('div', { class: 'tile' }, h('div', { class: 'label', text: label }),
       h('div', { class: 'value' }, value, unit ? h('small', { text: unit }) : null), sub ? h('div', { class: 'sub', text: sub }) : null);
+  }
+  /** The pool's figure for this PC's worker name. WildRig's own output is not used for hashrate. */
+  function poolRate() {
+    const p = status.pool;
+    if (!p) return '–';
+    if (!status.worker) return p.workers.length === 1 && p.workers[0].hashrate ? hashText(p.workers[0].hashrate) : 'Set a worker name to see it';
+    const mine = p.workers.filter((w) => w.name === status.worker);
+    const total = mine.reduce((a, w) => a + w.hashrate, 0);
+    return total ? hashText(total) : mine.length ? 'No reading yet' : 'Not connected';
   }
   function renderLive() {
     if (!status || !$('tab-live').classList.contains('active')) return;
@@ -257,10 +284,8 @@
         h('div', {}, h('span', { text: 'Fan' }), h('b', { text: pct(g.fan) })))));
     if (!cards.length) cards.push(h('p', { class: 'muted small', text: status.platformSupported ? 'Card temperature, power and fan are shown for NVIDIA cards.' : 'GPU readings are available on Windows.' }));
     $('gpuCards').replaceChildren(...cards);
-    const st = status.stats || {};
     const kv = [
-      ['WildRig hashrate', st.hashrate ? hashText(st.hashrate) : '–'],
-      ['Shares accepted / rejected', `${st.accepted || 0} / ${st.rejected || 0}`],
+      [status.worker ? `This PC at the pool (${status.worker})` : 'This PC at the pool', poolRate()],
       ['Miner restarts', String(status.restarts || 0)],
       ['WildRig using the card', s && status.sensorsFresh && s.minerGpu != null ? pct(s.minerGpu) : '–'],
       ['Other programs using the card', s && status.sensorsFresh && s.otherGpu != null ? pct(s.otherGpu) : '–'],
@@ -367,20 +392,20 @@
   function benchEta() {
     const b = benchInputs();
     const n = b.step > 0 && b.to >= b.from ? Math.floor((b.to - b.from) / b.step + 1e-9) + 1 : 0;
-    $('benchEta').textContent = n ? `${n} intensities, about ${Math.ceil((n * (b.warmup + b.seconds + 5)) / 60)} minutes. It stops early if WildRig refuses an intensity.` : 'Enter a range, for example 1 to 8.';
+    $('benchEta').textContent = n ? `${n} intensities, about ${Math.ceil((n * (b.warmup + b.seconds + 15)) / 60)} minutes. It stops early if WildRig refuses an intensity.` : 'Enter a range, for example 1 to 8.';
   }
   ['b-from', 'b-to', 'b-step', 'b-warmup', 'b-seconds'].forEach((id) => $(id).addEventListener('input', benchEta));
   $('benchOpen').addEventListener('click', () => {
     if (!benchState || !benchState.running) {
       $('b-from').value = settings.benchFrom; $('b-to').value = settings.benchTo; $('b-step').value = settings.benchStep;
-      $('b-warmup').value = settings.benchWarmupSeconds; $('b-seconds').value = settings.benchSeconds;
+      $('b-warmup').value = settings.benchWarmupSeconds; $('b-seconds').value = status && status.poolSupported ? Math.max(150, settings.benchSeconds) : settings.benchSeconds;
     }
     benchEta(); renderBench(); benchDlg.showModal();
   });
   $('benchClose').addEventListener('click', () => benchDlg.close());
   $('benchCancel').addEventListener('click', () => jam.call('bench:cancel'));
   $('benchStart').addEventListener('click', async () => {
-    await save(draft());
+    await saveForm();
     benchState = { running: true, steps: [], phase: 'starting' };
     renderBench();
     const r = await jam.call('bench:start', benchInputs());
@@ -398,7 +423,7 @@
     prog.className = 'result';
     if (b.error) { prog.className = 'result fail'; prog.textContent = b.error; }
     else if (running) {
-      prog.textContent = b.intensity == null ? 'Starting…' : `Intensity ${b.intensity} (${b.index + 1} of ${b.total}): ${b.phase === 'warmup' ? 'warming up' : b.phase === 'measuring' ? 'measuring' : 'finishing'}…`;
+      prog.textContent = b.intensity == null ? 'Starting…' : `Intensity ${b.intensity} (${b.index + 1} of ${b.total}): ${b.phase === 'warmup' ? 'warming up' : b.phase === 'measuring' ? 'measuring' : b.phase === 'waiting-pool' ? 'waiting for the pool to report its hashrate' : 'finishing'}…`;
     } else if (b.cancelled) prog.textContent = 'Benchmark stopped.';
     else if (b.bestIndex >= 0) {
       prog.className = 'result ok';
@@ -408,15 +433,15 @@
 
     const steps = b.steps || [];
     $('benchHelp').hidden = !steps.length;
-    const head = h('tr', {}, ...['Intensity', 'Hashrate', 'Usual use', 'Deepest dip', 'Average dip', 'Dips', 'Result', ''].map((t, i) => h('th', { class: i > 0 && i < 6 ? 'num' : '', text: t })));
+    const head = h('tr', {}, ...['Intensity', b.viaPool === false ? 'Hashrate' : 'Pool hashrate', 'Usual use', 'Deepest dip', 'Average dip', 'Dips', 'Result', ''].map((t, i) => h('th', { class: i > 0 && i < 6 ? 'num' : '', text: t })));
     const rows = steps.map((s, i) => {
       const tag = s.exited || s.failed ? h('span', { class: 'tag bad', text: s.exited ? 'WildRig quit' : 'Failed' })
         : s.usualGpu == null ? h('span', { class: 'tag', text: 'No reading' })
           : s.steady ? h('span', { class: 'tag good', text: 'Steady' }) : h('span', { class: 'tag warn', text: 'Dips' });
       const use = h('button', { class: 'link', type: 'button', text: 'Use' });
-      use.addEventListener('click', async () => { $('f-intensity').value = String(s.intensity); await save({ intensity: String(s.intensity) }); preview(); benchDlg.close(); });
+      use.addEventListener('click', async () => { $('f-intensity').value = String(s.intensity); await saveForm(); benchDlg.close(); });
       return h('tr', { class: !running && i === b.bestIndex ? 'best' : '' },
-        h('td', { text: String(s.intensity) }), h('td', { class: 'num', text: s.hashrate ? hashText(s.hashrate) : '–' }),
+        h('td', { text: String(s.intensity) }), h('td', { class: 'num', text: s.hashrate ? hashText(s.hashrate) : s.exited || s.failed ? '–' : 'No reading' }),
         h('td', { class: 'num', text: pct(s.usualGpu) }), h('td', { class: 'num', text: s.deepestDip == null ? '–' : `${Math.round(s.deepestDip)}%` }),
         h('td', { class: 'num', text: s.averageDip == null ? '–' : `${s.averageDip.toFixed(1)}%` }), h('td', { class: 'num', text: String(s.dips ?? '–') }),
         h('td', {}, tag), h('td', {}, s.exited || s.failed ? null : use));
@@ -458,6 +483,8 @@
     appVersion = init.version;
     $('rules').textContent = init.rules || '';
     fillForm();
+    syncStartup();
+    markSaved();
     init.lines.forEach(addLine);
     renderTop();
     preview();

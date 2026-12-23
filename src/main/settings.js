@@ -5,11 +5,11 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = Object.freeze({
-  // --- Mining form. The first four are the first-launch defaults Rob gave. ---
+  // --- Mining form. The first three are the first-launch defaults Rob gave; intensity starts blank (auto). ---
   algo: 'pearlhash',
   url: 'pool.pearlhash.xyz:9000',
   user: 'prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75',
-  intensity: '4',
+  intensity: '',             // blank = WildRig picks (auto)
   worker: '',
   pass: '',
   custom: '',
@@ -38,6 +38,7 @@ const DEFAULTS = Object.freeze({
 
   // --- Startup. ---
   startWithWindows: false,
+  startMinimized: false,     // when Windows starts JAM, open in the tray without a window
   autoStartMining: false,    // start mining as soon as JAM launches
 
   // --- WildRig updates. ---
@@ -47,8 +48,8 @@ const DEFAULTS = Object.freeze({
   benchFrom: 1,
   benchTo: 8,
   benchStep: 1,
-  benchSeconds: 90,          // measured time per intensity, after a warm-up
-  benchWarmupSeconds: 45,
+  benchSeconds: 180,         // the pool refreshes a worker's hashrate about every 2 minutes          // measured time per intensity, after a warm-up
+  benchWarmupSeconds: 60,
 
   // --- Remembered facts (not user-facing toggles). ---
   defenderExclusionAsked: false,

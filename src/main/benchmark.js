@@ -6,7 +6,14 @@
 // anything from 20% to all the way to 0%, as if the miner restarts. Each step
 // therefore samples WildRig's own GPU usage the whole time and measures how
 // often and how deep it dips below its usual level, alongside the hashrate.
+//
+// Hashrate comes from the pool, not from WildRig's console output (which on
+// pearlhash printed a figure that was not the card's own). Each step mines under
+// its own worker name (TEST1, TEST2, ...), so a reading can only belong to that
+// step, and the step waits for the pool to report it.
 const { OutputStats } = require('./output');
+
+const POLL_MS = 10000;       // how often the pool is asked for the step's hashrate
 
 const STEADY_MAX_DIP = 15;   // % below usual. A step whose deepest dip stays under this is "steady".
 const DIP_EVENT = 10;        // a sample this far below usual counts as a dip
@@ -91,7 +98,9 @@ function intensityList(from, to, step) {
  * @param {object} o
  *   intensities  number[]
  *   warmupMs, measureMs
- *   runStep(intensity, onLine) -> { done: Promise<{code,timedOut,failed}>, stop() }  starts WildRig
+ *   runStep(intensity, onLine, index) -> { done: Promise<{code,timedOut,failed}>, stop() }  starts WildRig
+ *   readHashrate(index) -> Promise<number|null>   the pool's figure for this step's worker, null = none yet
+ *   extraWaitMs   how much longer to wait for a first pool reading after the measured time
  *   onReading(cb) -> unsubscribe   subscribes to sensor readings ({minerGpu, minerRunning})
  *   onProgress(info)
  *   wait(ms) (optional, for tests)
@@ -118,9 +127,8 @@ function runBenchmark(o) {
       current = o.runStep(intensity, (line) => {
         const p = stats.feed(line);
         if (p && p.errorLine) lastError = p.errorLine;
-        if (measuring && p && (p.hashrate != null || p.gpuHashrate)) { const t = stats.total(); if (t != null) hash.push(t); }
         if (o.onLine) o.onLine(line);
-      });
+      }, n);
       current.done.then((r) => { exited = r; });
       const unsubscribe = o.onReading((r) => {
         if (!measuring || !r.minerRunning) return;
@@ -130,13 +138,29 @@ function runBenchmark(o) {
       });
 
       // Warm-up, then measure, checking for an early exit as we go.
-      const sliced = async (total) => {
-        for (let t = 0; t < total && !cancelled && !exited; t += 500) await wait(Math.min(500, total - t));
+      const askPool = async () => {
+        if (!o.readHashrate) return;
+        const v = await o.readHashrate(n).catch(() => null);
+        if (v != null && v > 0) hash.push(v);
       };
-      await sliced(o.warmupMs);
+      const sliced = async (total, poll, until) => {
+        let sincePoll = 0;
+        for (let t = 0; t < total && !cancelled && !exited && !(until && until()); t += 500) {
+          await wait(Math.min(500, total - t));
+          sincePoll += 500;
+          if (poll && sincePoll >= POLL_MS) { sincePoll = 0; await askPool(); }
+        }
+      };
+      await sliced(o.warmupMs, false);
       measuring = true;
       if (!cancelled && !exited) o.onProgress({ phase: 'measuring', index: n, total: o.intensities.length, intensity, steps: [...steps] });
-      await sliced(o.measureMs);
+      await sliced(o.measureMs, true);
+      if (!cancelled && !exited) await askPool();
+      // The pool can be slow to show a new worker. Keep mining a while longer for a first reading.
+      if (o.readHashrate && !hash.length && !cancelled && !exited && o.extraWaitMs) {
+        o.onProgress({ phase: 'waiting-pool', index: n, total: o.intensities.length, intensity, steps: [...steps] });
+        await sliced(o.extraWaitMs, true, () => hash.length > 0);
+      }
       measuring = false;
       unsubscribe();
 
@@ -146,7 +170,9 @@ function runBenchmark(o) {
       current = null;
       if (cancelled) break;
 
-      const step = summarizeStep(median(gpu) ? gpu : card, hash, {
+      // The pool's figure settles as the step goes on, so use the later readings.
+      const settled = hash.slice(Math.floor(hash.length / 2));
+      const step = summarizeStep(median(gpu) ? gpu : card, settled.length ? [median(settled)] : [], {
         intensity,
         exited: stoppedEarly,                       // WildRig itself quit during the step
         failed: Boolean(exited && exited.failed),
@@ -167,4 +193,4 @@ function runBenchmark(o) {
   return { promise, cancel: () => { cancelled = true; return current ? current.stop() : Promise.resolve(); } };
 }
 
-module.exports = { summarizeStep, pickBest, intensityList, runBenchmark, median, STEADY_MAX_DIP, DIP_EVENT };
+module.exports = { POLL_MS, summarizeStep, pickBest, intensityList, runBenchmark, median, STEADY_MAX_DIP, DIP_EVENT };

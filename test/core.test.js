@@ -25,16 +25,16 @@ test('settings: first launch gives the defaults Rob chose, and they persist', ()
   assert.equal(first.algo, 'pearlhash');
   assert.equal(first.url, 'pool.pearlhash.xyz:9000');
   assert.equal(first.user, 'prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75');
-  assert.equal(first.intensity, '4');
-  assert.equal(first.worker + first.pass + first.custom, '');
+  assert.equal(first.intensity + first.worker + first.pass + first.custom, '', 'intensity starts blank, which means auto');
   assert.equal(first.resumeAfterMinutes, 1);
   assert.equal(first.gpuThreshold, 25);
-  a.save({ worker: 'One', intensity: '', resumeAfterMinutes: 3 });
+  assert.equal(first.benchSeconds, 180);
+  a.save({ worker: 'One', intensity: '4', pass: '', resumeAfterMinutes: 3 });
   const b = new SettingsStore(dir);
   const again = b.load();
   assert.equal(b.firstLaunch, false);
   assert.equal(again.worker, 'One');
-  assert.equal(again.intensity, '', 'a cleared field stays cleared');
+  assert.equal(again.intensity, '4');
   assert.equal(again.resumeAfterMinutes, 3);
 });
 
@@ -154,31 +154,70 @@ test('benchmark: picks the fastest steady intensity, not simply the fastest', ()
   assert.deepEqual(bench.intensityList(5, 1, 1), []);
 });
 
-test('benchmark: runs steps low to high and stops when WildRig refuses one', async () => {
+function fakeRun(overrides = {}) {
   const listeners = new Set();
   const started = [];
-  let say = null;
   const run = bench.runBenchmark({
     intensities: [1, 2, 3, 4],
-    warmupMs: 1000, measureMs: 2000, cooldownMs: 0,
-    wait: async () => { if (say) say(); for (const l of listeners) l({ minerRunning: true, minerGpu: 97 }); },
+    warmupMs: 1000, measureMs: 30000, cooldownMs: 0, extraWaitMs: 60000,
+    wait: async () => { for (const l of listeners) l({ minerRunning: true, minerGpu: 97 }); },
     onReading: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
     onProgress: () => {},
-    runStep: (intensity, onLine) => {
-      started.push(intensity);
+    readHashrate: async (i) => (i + 1) * 10e12,
+    runStep: (intensity, onLine, index) => {
+      started.push([intensity, index]);
       let finish;
       const done = new Promise((r) => { finish = r; });
       if (intensity === 3) { onLine('error: invalid intensity'); finish({ code: 1, timedOut: false }); }
-      else say = () => onLine(`speed ${intensity * 10} TH/s`);
+      else onLine('network hashrate 1.23 PH/s'); // must never be taken as the card's hashrate
       return { done, stop: async () => finish({ code: null, timedOut: true }) };
     },
+    ...overrides,
   });
+  return { run, started };
+}
+
+test('benchmark: runs steps low to high, reads hashrate from the pool, stops when WildRig refuses one', async () => {
+  const { run, started } = fakeRun();
   const result = await run.promise;
-  assert.deepEqual(started, [1, 2, 3]);
+  assert.deepEqual(started, [[1, 0], [2, 1], [3, 2]]);
   assert.equal(result.steps[2].exited, true);
+  assert.equal(result.steps[0].hashrate, 10e12, 'the pool figure, not the 1.23 PH/s line in the output');
+  assert.equal(result.steps[1].hashrate, 20e12);
   assert.equal(result.steps[result.bestIndex].intensity, 2);
   assert.ok(result.steps[0].samples > 0);
-  assert.equal(result.steps[1].hashrate, 20e12);
+});
+
+test('benchmark: waits for a late pool reading, and shows none rather than a stale one', async () => {
+  const phases = [];
+  let asks = 0;
+  const late = fakeRun({
+    intensities: [1],
+    onProgress: (p) => phases.push(p.phase),
+    readHashrate: async () => { asks += 1; return asks > 5 ? 55e12 : null; }, // nothing during the measured time
+  });
+  const r1 = await late.run.promise;
+  assert.ok(phases.includes('waiting-pool'));
+  assert.equal(r1.steps[0].hashrate, 55e12);
+  const never = await fakeRun({ intensities: [1, 2], readHashrate: async () => null }).run.promise;
+  assert.deepEqual(never.steps.map((s) => s.hashrate), [null, null]);
+  assert.equal(never.steps[never.bestIndex].intensity, 1, 'falls back to GPU steadiness');
+  const failing = await fakeRun({ intensities: [1], readHashrate: async () => { throw new Error('offline'); } }).run.promise;
+  assert.equal(failing.steps[0].hashrate, null);
+});
+
+test('pool: one worker\'s hashrate, where an empty list means no reading yet', () => {
+  const account = { connected_workers: [
+    { worker_name: 'Mikka', gpu_info: [{ name: 'RTX 3060', hashrate: 58.455e12 }] },
+    { worker_name: 'Rob', gpu_info: [] },
+    { worker_name: 'TEST2', gpu_info: [{ hashrate: 30e12 }, { hashrate: 25e12 }] },
+  ] };
+  assert.equal(pool.workerHashrate(account, 'Mikka'), 58.455e12);
+  assert.equal(pool.workerHashrate(account, 'Rob'), null);
+  assert.equal(pool.workerHashrate(account, 'TEST2'), 55e12);
+  assert.equal(pool.workerHashrate(account, 'TEST1'), null);
+  assert.equal(pool.workerHashrate(null, 'x'), null);
+  assert.deepEqual(pool.workerNames(account), ['Mikka', 'Rob', 'TEST2']);
 });
 
 // -------------------------------------------------------------- wildrig
@@ -291,4 +330,21 @@ test('probe readings are normalised', () => {
   assert.equal(r.controller, true);
   assert.equal(r.gpus.length, 1, 'PowerShell turns a one-item list into an object');
   assert.equal(parseReading('not json'), null);
+});
+
+// ------------------------------------------------------------- defender
+test('defender: outcomes are explained in plain words, never as a raw command', () => {
+  const d = require('../src/main/defender');
+  assert.equal(d.describe('add', { kind: 'ok', listed: true }).ok, true);
+  assert.match(d.describe('add', { kind: 'declined' }).message, /declined/);
+  assert.match(d.describe('add', { kind: 'error', text: 'Operation failed with the following error: 0x800106ba' }).message, /another antivirus/);
+  const refused = d.describe('add', { kind: 'error', text: 'Access denied' });
+  assert.match(refused.message, /Access denied/);
+  assert.match(refused.message, /Windows Security/);
+  assert.equal(d.describe('add', { kind: 'ok', listed: false }).ok, false);
+  for (const o of [{ kind: 'failed', text: '' }, { kind: 'error', text: 'x' }, { kind: 'declined' }]) assert.ok(!/powershell|-Command|Start-Process/i.test(d.describe('add', o).message));
+  const script = d.elevatedScript("C:\\Users\\O'Brien\\JAM\\wildrig", 'add', 'C:\\t\\r.txt');
+  assert.match(script, /Add-MpPreference -ExclusionPath \$folder/);
+  assert.match(script, /'C:\\Users\\O''Brien\\JAM\\wildrig'/);
+  assert.ok(!/Set-MpPreference|DisableRealtime/i.test(script), 'only ever a folder exclusion');
 });

@@ -94,6 +94,28 @@ function summarize(account, price, now = Date.now()) {
   };
 }
 
+/**
+ * One worker's hashrate from raw account data, in H/s.
+ * null means "no reading yet": the worker isn't listed, or is listed with no GPU figures.
+ */
+function workerHashrate(account, name) {
+  const workers = account && Array.isArray(account.connected_workers) ? account.connected_workers : [];
+  const mine = workers.filter((w) => String(w.worker_name || '') === name);
+  if (!mine.length) return null;
+  const total = mine.reduce((s, w) => s + (Array.isArray(w.gpu_info) ? w.gpu_info : []).reduce((a, g) => a + num(g.hashrate), 0), 0);
+  return total > 0 ? total : null;
+}
+
+/** Names of the workers the pool lists right now. */
+function workerNames(account) {
+  const workers = account && Array.isArray(account.connected_workers) ? account.connected_workers : [];
+  return workers.map((w) => String(w.worker_name || ''));
+}
+
+function fetchAccount(fetchFn, wallet) {
+  return getJson(fetchFn, `https://${POOL_HOST}/api/account/${encodeURIComponent(String(wallet || '').trim())}`);
+}
+
 async function getJson(fetchFn, url) {
   const res = await fetchFn(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
   if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
@@ -111,4 +133,4 @@ async function fetchSummary(fetchFn, wallet) {
   return summarize(account, price);
 }
 
-module.exports = { POOL_HOST, RANGES, isSupportedPool, accountPageUrl, formatHashrate, summarize, fetchSummary, bucketize };
+module.exports = { workerHashrate, workerNames, fetchAccount, POOL_HOST, RANGES, isSupportedPool, accountPageUrl, formatHashrate, summarize, fetchSummary, bucketize };

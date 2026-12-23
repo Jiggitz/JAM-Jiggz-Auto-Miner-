@@ -75,7 +75,7 @@ test('the sensor probe prints a reading', { skip: process.platform !== 'win32' ?
 });
 
 test('the PowerShell helpers have no syntax errors', { skip: process.platform !== 'win32' ? 'Windows only' : false, timeout: 60000 }, () => {
-  for (const name of ['probe.ps1', 'defender-exclude.ps1', 'screen-off.ps1']) {
+  for (const name of ['probe.ps1', 'screen-off.ps1']) {
     const file = path.join(__dirname, '..', 'resources', name);
     const cmd = `$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('${file.replace(/'/g, "''")}', [ref]$null, [ref]$e); if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }`;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8' });
@@ -91,4 +91,19 @@ test('a script left running by an earlier JAM is found and stopped', { skip, tim
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(await stopLeftoverMiner(), 1);
   await exited;
+});
+
+// GitHub's Windows machine runs as administrator, so the whole path can run there,
+// against a throwaway folder that is removed from the list again afterwards.
+test('the Defender folder exclusion can be added and removed', { skip: process.platform !== 'win32' || !process.env.CI ? 'CI on Windows only' : false, timeout: 300000 }, async (t) => {
+  const defender = require('../src/main/defender');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jam def'ender "));
+  const added = await defender.setExclusion(dir, 'add');
+  t.diagnostic(`add: ${JSON.stringify(added)}`);
+  if (added.outcome === 'error' && /another antivirus|not running/i.test(added.message)) { t.skip('Defender is not running on this machine'); return; }
+  assert.equal(added.ok, true, added.message);
+  assert.equal(await defender.isExcluded(dir), true);
+  const removed = await defender.setExclusion(dir, 'remove');
+  assert.equal(removed.ok, true, removed.message);
+  assert.equal(await defender.isExcluded(dir), false);
 });
