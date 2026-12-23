@@ -35,6 +35,8 @@ async function isExcluded(folder) {
     "(Get-MpPreference).ExclusionPath | ForEach-Object { $_.ToLower().TrimEnd('\\') }",
   ]);
   if (err) return null;
+  // Recent Windows versions only show the list to administrators and print "N/A: ...".
+  if (/^\s*n\/a\b/im.test(stdout)) return null;
   return stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).includes(target);
 }
 

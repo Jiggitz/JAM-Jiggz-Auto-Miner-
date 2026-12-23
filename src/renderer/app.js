@@ -428,9 +428,10 @@
   async function refreshDefender() {
     const r = await jam.call('defender:status');
     $('defFolder').textContent = r.folder || '';
-    $('defStatus').textContent = r.excluded === true ? 'Windows Defender trusts this folder.' : r.excluded === false ? 'Windows Defender is scanning this folder as normal.' : 'Defender status is not available on this PC.';
-    $('defRemove').hidden = r.excluded !== true;
-    $('defAdd').hidden = r.excluded === true;
+    $('defStatus').textContent = r.excluded === true ? 'Windows Defender trusts this folder.' : r.excluded === false ? 'Windows Defender is scanning this folder as normal.' : r.added ? 'JAM added this exclusion. Windows only shows the current list to administrators.' : 'Windows only shows the current exclusions to administrators.';
+    const trusted = r.excluded === true || (r.excluded == null && r.added);
+    $('defRemove').hidden = !trusted;
+    $('defAdd').hidden = trusted;
     return r;
   }
   async function defenderSet(action, out) {

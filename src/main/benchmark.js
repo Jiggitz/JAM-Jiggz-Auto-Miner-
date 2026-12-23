@@ -108,6 +108,7 @@ function runBenchmark(o) {
       const intensity = o.intensities[n];
       const stats = new OutputStats();
       const gpu = [];
+      const card = []; // whole-card load, used if Windows reports nothing for WildRig itself
       const hash = [];
       let measuring = false;
       let exited = null;
@@ -121,7 +122,12 @@ function runBenchmark(o) {
         if (o.onLine) o.onLine(line);
       });
       current.done.then((r) => { exited = r; });
-      const unsubscribe = o.onReading((r) => { if (measuring && r.minerRunning && r.minerGpu != null) gpu.push(r.minerGpu); });
+      const unsubscribe = o.onReading((r) => {
+        if (!measuring || !r.minerRunning) return;
+        if (r.minerGpu != null) gpu.push(r.minerGpu);
+        const loads = (r.gpus || []).map((g) => g.util).filter((u) => u != null);
+        if (loads.length) card.push(mean(loads));
+      });
 
       // Warm-up, then measure, checking for an early exit as we go.
       const sliced = async (total) => {
@@ -140,7 +146,7 @@ function runBenchmark(o) {
       current = null;
       if (cancelled) break;
 
-      const step = summarizeStep(gpu, hash, {
+      const step = summarizeStep(median(gpu) ? gpu : card, hash, {
         intensity,
         exited: stoppedEarly,                       // WildRig itself quit during the step
         failed: Boolean(exited && exited.failed),

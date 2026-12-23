@@ -20,6 +20,22 @@ function killTree(pid) {
   });
 }
 
+/**
+ * If JAM was closed abruptly, its script would keep mining on its own, with
+ * nothing to pause it. Find that exact command line and stop it. A copy the user
+ * started by hand (double-clicking the .bat) has a different command line.
+ */
+function stopLeftoverMiner() {
+  if (process.platform !== 'win32') return Promise.resolve();
+  const query = `Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -match '/d /c "?${BAT_NAME.replace('.', '\\.')}"?\\s*$' } | ForEach-Object { $_.ProcessId }`;
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 20000 }, (_err, stdout) => {
+      const pids = String(stdout || '').split(/\s+/).filter((p) => /^\d+$/.test(p));
+      Promise.all(pids.map((p) => killTree(Number(p)))).then(() => resolve(pids.length));
+    });
+  });
+}
+
 /** Split a stream into lines, treating \r as a line end too (progress lines). */
 function lineSplitter(onLine) {
   let buffer = '';
@@ -108,4 +124,4 @@ function runOnce(exe, argv, { cwd, timeoutMs, onLine }) {
   return { done, stop: () => { timedOut = true; return child ? killTree(child.pid) : Promise.resolve(); }, get pid() { return child && child.pid; } };
 }
 
-module.exports = { Miner, runOnce, killTree, lineSplitter };
+module.exports = { Miner, runOnce, killTree, lineSplitter, stopLeftoverMiner };

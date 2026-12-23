@@ -8,7 +8,7 @@ const { execFile } = require('child_process');
 const { SettingsStore } = require('./settings');
 const script = require('./script');
 const { WildRigManager, RELEASES_PAGE } = require('./wildrig');
-const { Miner, runOnce } = require('./miner');
+const { Miner, runOnce, stopLeftoverMiner } = require('./miner');
 const { ActivityTracker, decide, scheduleBlocks } = require('./activity');
 const { SensorProbe, resourceFile } = require('./winprobe');
 const { OutputStats, stripAnsi } = require('./output');
@@ -211,7 +211,7 @@ async function reconcile() {
 }
 
 function applyPower() {
-  const want = state.started && store.get().keepAwake !== false;
+  const want = state.started; // both power options keep the PC awake
   if (want && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
   if (!want && keepAwakeId !== null) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = null; }
 }
@@ -363,6 +363,12 @@ async function startBenchmark(opts) {
     pushLine('[JAM] Intensity Benchmark finished.', 'jam');
     await releaseWildRig();
     send('bench', { running: false, done: true, ...result, intensities });
+  }).catch(async (err) => {
+    benchRun = null;
+    probe.start(state.wildrig.exe, 2000);
+    pushLine(`[JAM] Intensity Benchmark failed: ${err.message}`, 'err');
+    await releaseWildRig();
+    send('bench', { running: false, error: err.message, steps: [] });
   });
   return { ok: true };
 }
@@ -510,14 +516,14 @@ function registerIpc() {
   handle('bench:start', (opts) => startBenchmark(opts || {}));
   handle('bench:cancel', async () => { if (benchRun) await benchRun.cancel(); return { ok: true }; });
   handle('defender:status', async () => {
-    state.defender = { excluded: await defender.isExcluded(wildrigDir()), folder: wildrigDir() };
+    state.defender = await defenderState();
     return { ok: true, ...state.defender };
   });
   handle('defender:set', async (action) => {
     fs.mkdirSync(wildrigDir(), { recursive: true });
     const r = await defender.setExclusion(wildrigDir(), action === 'remove' ? 'remove' : 'add');
-    store.save({ defenderExclusionAsked: true });
-    state.defender = { excluded: await defender.isExcluded(wildrigDir()), folder: wildrigDir() };
+    store.save({ defenderExclusionAsked: true, ...(r.ok ? { defenderExclusionAdded: action !== 'remove' } : {}) });
+    state.defender = await defenderState();
     if (r.ok && action !== 'remove' && !state.wildrig.ok) checkWildRig({ allowUpdate: true });
     broadcast();
     return r;
@@ -533,6 +539,11 @@ function registerIpc() {
   });
   handle('app:update', () => { selfUpdate.installNow(); return { ok: true }; });
   handle('quit', () => quit());
+}
+
+async function defenderState() {
+  const excluded = await defender.isExcluded(wildrigDir());
+  return { excluded, added: store.get().defenderExclusionAdded, folder: wildrigDir() };
 }
 
 function readRules() {
@@ -560,11 +571,12 @@ app.whenReady().then(async () => {
 
   createWindow(!launchedAtLogin && !store.get().resumeAfterUpdate);
   probe.start('', 2000);
+  await stopLeftoverMiner(); // if JAM was closed abruptly last time
 
   setInterval(() => { reconcile(); refreshPool(); }, 1000);
   setInterval(() => { if (!state.busy) checkWildRig(); }, 6 * 3600 * 1000);
 
-  if (isWin) defender.isExcluded(wildrigDir()).then((excluded) => { state.defender = { excluded, folder: wildrigDir() }; broadcast(); });
+  if (isWin) defenderState().then((d) => { state.defender = d; broadcast(); });
 
   // First launch on Windows: the window asks about Windows Defender first, then
   // triggers the download itself, so the download isn't removed mid-way.

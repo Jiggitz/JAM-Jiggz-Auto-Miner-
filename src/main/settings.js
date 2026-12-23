@@ -52,6 +52,7 @@ const DEFAULTS = Object.freeze({
 
   // --- Remembered facts (not user-facing toggles). ---
   defenderExclusionAsked: false,
+  defenderExclusionAdded: false, // JAM added it; Windows hides the real list from non-admins
   trayHintShown: false,
   resumeAfterUpdate: false,  // JAM restarted itself to update while mining
 });

@@ -63,22 +63,16 @@ function Read-Sensors {
   $out.minerRunning = ($minerPids.Count -gt 0)
 
   # GPU use per process. Engine names look like "pid_1234_luid_..._engtype_3D".
-  # Per process, add up each engine type and keep the busiest type.
+  # Each row is one engine on one card, so take the busiest row per side.
   try {
     $rows = Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop
-    $byKey = @{}
-    foreach ($r in $rows) {
-      if ($r.Name -match 'pid_(\d+).*engtype_(.+)$') {
-        $key = "$($Matches[1])|$($Matches[2])"
-        if (-not $byKey.ContainsKey($key)) { $byKey[$key] = 0.0 }
-        $byKey[$key] += [double]$r.UtilizationPercentage
-      }
-    }
     $other = 0.0; $own = 0.0
-    foreach ($kv in $byKey.GetEnumerator()) {
-      $procId = [int]($kv.Key.Split('|')[0])
-      if ($minerPids -contains $procId) { if ($kv.Value -gt $own) { $own = $kv.Value } }
-      elseif ($kv.Value -gt $other) { $other = $kv.Value }
+    foreach ($r in $rows) {
+      if ($r.Name -notmatch '^pid_(\d+)_') { continue }
+      $procId = [int]$Matches[1]
+      $use = [double]$r.UtilizationPercentage
+      if ($minerPids -contains $procId) { if ($use -gt $own) { $own = $use } }
+      elseif ($use -gt $other) { $other = $use }
     }
     $out.otherGpu = [Math]::Round([Math]::Min(100.0, $other), 1)
     if ($out.minerRunning) { $out.minerGpu = [Math]::Round([Math]::Min(100.0, $own), 1) }

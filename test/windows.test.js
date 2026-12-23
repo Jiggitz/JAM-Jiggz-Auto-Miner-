@@ -10,7 +10,7 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const script = require('../src/main/script');
 const { DEFAULTS } = require('../src/main/settings');
-const { killTree } = require('../src/main/miner');
+const { killTree, stopLeftoverMiner } = require('../src/main/miner');
 const { parseReading } = require('../src/main/winprobe');
 
 const fake = path.join(__dirname, 'fixtures', 'bin', 'wildrig.exe');
@@ -80,4 +80,15 @@ test('the PowerShell helpers have no syntax errors', { skip: process.platform !=
     const cmd = `$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('${file.replace(/'/g, "''")}', [ref]$null, [ref]$e); if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }`;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8' });
   }
+});
+
+test('a script left running by an earlier JAM is found and stopped', { skip, timeout: 120000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jam-left-'));
+  fs.copyFileSync(fake, path.join(dir, 'wildrig.exe'));
+  fs.writeFileSync(path.join(dir, script.BAT_NAME), script.buildScript(DEFAULTS).bat, 'utf8');
+  const child = spawn('cmd.exe', ['/d', '/c', script.BAT_NAME], { cwd: dir, windowsHide: true, stdio: 'ignore', env: { ...process.env, JAM_FAKE_LOG: path.join(dir, 'l'), JAM_FAKE_CODES: '0' } });
+  const exited = new Promise((r) => child.on('exit', r));
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await stopLeftoverMiner(), 1);
+  await exited;
 });
