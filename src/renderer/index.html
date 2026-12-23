@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JAM</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">J</span><div><strong>JAM</strong><small id="appVersion"></small></div></div>
+  <div class="state">
+    <span class="dot" id="stateDot"></span>
+    <div><div class="state-title" id="stateTitle">Starting…</div><div class="state-sub" id="stateSub"></div></div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="modeSeg" hidden>
+      <button data-mode="auto" title="Pause while you use the PC, mine when you're away">Automatic</button>
+      <button data-mode="force" title="Keep mining even while you use the PC">Mine now</button>
+      <button data-mode="paused" title="Pause until you choose otherwise">Pause</button>
+    </div>
+    <button class="btn primary big" id="startBtn">Start mining</button>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden><span id="bannerText"></span><button class="link" id="bannerAction" hidden></button></div>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="miner" class="active">Miner</button>
+  <button role="tab" data-tab="live">Live view</button>
+  <button role="tab" data-tab="output">WildRig output</button>
+  <button role="tab" data-tab="settings">Settings</button>
+</nav>
+
+<main>
+<!-- ============================== MINER ============================== -->
+<section class="tab-page active" id="tab-miner">
+  <div class="cols">
+    <div class="card">
+      <h2>Mining settings</h2>
+      <p class="muted">Saved automatically. They stay as you leave them, including after updates.</p>
+      <div class="grid2">
+        <label class="field"><span>Algorithm</span><input id="f-algo" spellcheck="false" autocomplete="off"><em class="msg"></em></label>
+        <label class="field"><span>Pool URL</span><input id="f-url" spellcheck="false" autocomplete="off" placeholder="host:port"><em class="msg"></em></label>
+      </div>
+      <label class="field"><span>Wallet &amp; login</span><input id="f-user" spellcheck="false" autocomplete="off" class="mono"><em class="msg"></em></label>
+      <div class="grid2">
+        <label class="field"><span>Worker name <i>optional</i></span><input id="f-worker" spellcheck="false" autocomplete="off"><em class="msg"></em></label>
+        <label class="field"><span>Pool password <i>if the pool has one</i></span><input id="f-pass" spellcheck="false" autocomplete="off"><em class="msg"></em></label>
+      </div>
+      <div class="field"><span>Intensity <i>blank = auto</i></span>
+        <div class="row"><input id="f-intensity" spellcheck="false" autocomplete="off" class="narrow" aria-label="Intensity"><button class="btn" id="benchOpen">Intensity Benchmark</button></div>
+        <em class="msg" data-for="intensity"></em>
+      </div>
+      <label class="field"><span>Custom options <i>any other WildRig options</i></span><input id="f-custom" spellcheck="false" autocomplete="off" class="mono" placeholder='e.g. --gpu-fan-speed 70 --log-file "C:\logs\wildrig.log"'><em class="msg"></em></label>
+
+      <details class="adv">
+        <summary>More options</summary>
+        <div class="grid2">
+          <label class="field"><span>GPUs to use <i>blank = all</i></span><input id="f-gpuList" spellcheck="false" placeholder="e.g. 0,1"><em class="msg"></em></label>
+          <label class="field"><span>Stop a GPU at (°C) <i>blank = 85</i></span><input id="f-tempLimit" spellcheck="false" placeholder="85"><em class="msg"></em></label>
+          <label class="field"><span>Backup pool URL <i>optional</i></span><input id="f-backupUrl" spellcheck="false" placeholder="host:port"><em class="msg"></em></label>
+          <label class="field"><span>Backup pool wallet <i>blank = same wallet</i></span><input id="f-backupUser" spellcheck="false" class="mono"><em class="msg"></em></label>
+        </div>
+        <p class="muted small">The backup pool is passed to WildRig as a second pool. This form has not been confirmed with pearlhash yet, so test it before relying on it.</p>
+      </details>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2>Script</h2>
+        <p class="muted">What JAM will run, inside a restart loop.</p>
+        <pre class="cmd" id="cmdPreview"></pre>
+        <ul class="notes" id="notes"></ul>
+        <div class="row">
+          <button class="btn" id="testBtn">Test settings</button>
+          <button class="btn ghost" id="folderBtn">Open script folder</button>
+        </div>
+        <p class="result" id="testResult" hidden></p>
+      </div>
+      <div class="card">
+        <h2>WildRig</h2>
+        <p id="wrMessage" class="muted"></p>
+        <div class="progress" id="wrProgress" hidden><div></div></div>
+        <div class="row">
+          <button class="btn" id="wrCheck">Check for updates</button>
+          <button class="btn primary" id="wrUpdate" hidden>Update now</button>
+          <button class="btn ghost" id="wrPage">Release notes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== LIVE ============================== -->
+<section class="tab-page" id="tab-live">
+  <div class="tiles" id="tiles"></div>
+  <div class="cols live-cols">
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Credited over time</h2><p class="muted" id="chartTotal"></p></div>
+        <div class="seg small" id="rangeSeg"></div>
+      </div>
+      <div class="chart" id="chart"></div>
+      <details class="adv"><summary>Show as a table</summary><table class="tbl" id="chartTable"></table></details>
+    </div>
+    <div class="side">
+      <div class="card"><h2>This PC</h2><div id="gpuCards"></div><dl class="kv" id="localStats"></dl></div>
+    </div>
+  </div>
+  <div class="cols live-cols">
+    <div class="card"><div class="card-head"><h2>Online workers</h2><button class="link" id="poolLink">Open pool page</button></div><table class="tbl" id="workersTable"></table></div>
+    <div class="card"><h2>Payments &amp; balance</h2><div class="scroll"><table class="tbl" id="txTable"></table></div></div>
+  </div>
+  <p class="muted small" id="poolNote"></p>
+</section>
+
+<!-- ============================== OUTPUT ============================== -->
+<section class="tab-page" id="tab-output">
+  <div class="card console-card">
+    <div class="card-head">
+      <h2>WildRig output</h2>
+      <div class="row"><label class="check"><input type="checkbox" id="followOut" checked> Follow</label><button class="btn ghost" id="copyOut">Copy</button><button class="btn ghost" id="clearOut">Clear</button></div>
+    </div>
+    <div class="console" id="console" tabindex="0"></div>
+  </div>
+</section>
+
+<!-- ============================== SETTINGS ============================== -->
+<section class="tab-page" id="tab-settings">
+  <div class="cols even">
+    <div class="card">
+      <h2>Pause while I use the PC</h2>
+      <label class="switch"><input type="checkbox" id="s-pauseWhenActive"><span></span>Pause mining whenever the PC is in use</label>
+      <p class="muted small">Mouse, keyboard and controller input pause mining at once. Open windows, browser tabs and programs left running don't count.</p>
+      <label class="field inline"><span>Resume after this many idle minutes</span><input type="number" id="s-resumeAfterMinutes" min="0.25" max="240" step="0.25"></label>
+      <label class="switch"><input type="checkbox" id="s-pauseOnGpuUse"><span></span>Also pause when another program uses the graphics card</label>
+      <label class="field inline"><span>Graphics card use that counts (%)</span><input type="number" id="s-gpuThreshold" min="5" max="95" step="1"></label>
+      <p class="muted small">This is how games and video are noticed. WildRig's own use is not counted.</p>
+
+      <h2 class="gap">Schedule</h2>
+      <label class="switch"><input type="checkbox" id="s-scheduleEnabled"><span></span>Never mine between these times</label>
+      <div class="row"><input type="time" id="s-scheduleStart" aria-label="Schedule start"><span class="muted">and</span><input type="time" id="s-scheduleEnd" aria-label="Schedule end"></div>
+    </div>
+
+    <div class="card">
+      <h2>Startup</h2>
+      <label class="switch"><input type="checkbox" id="s-startWithWindows"><span></span>Start JAM with Windows</label>
+      <label class="switch"><input type="checkbox" id="s-autoStartMining"><span></span>Start mining automatically when Windows launches JAM</label>
+
+      <h2 class="gap">While mining</h2>
+      <label class="radio"><input type="radio" name="powerMode" value="keepAwake"> Keep the PC awake</label>
+      <label class="radio"><input type="radio" name="powerMode" value="screenOff"> Keep the PC awake, and turn the screen off when mining resumes after idle</label>
+
+      <h2 class="gap">Miner</h2>
+      <label class="field inline"><span>Seconds to wait before restarting after a crash</span><input type="number" id="s-restartDelaySeconds" min="1" max="120" step="1"></label>
+      <label class="field inline"><span>Refresh pool figures every (seconds)</span><input type="number" id="s-statsRefreshSeconds" min="5" max="120" step="1"></label>
+      <label class="switch"><input type="checkbox" id="s-autoUpdateWildRig"><span></span>Install new WildRig versions without asking</label>
+    </div>
+
+    <div class="card">
+      <h2>Windows Defender</h2>
+      <p class="muted">Antivirus programs often remove mining software, even when you installed it on purpose. JAM can ask Windows Defender to trust its WildRig folder. Windows will ask for your permission. Defender stays on, and everything outside that folder is still scanned.</p>
+      <p class="mono small" id="defFolder"></p>
+      <p id="defStatus"></p>
+      <div class="row"><button class="btn" id="defAdd">Trust the WildRig folder</button><button class="btn ghost" id="defRemove">Remove the exclusion</button></div>
+      <p class="result" id="defResult" hidden></p>
+
+      <h2 class="gap">About</h2>
+      <p class="muted small">JAM downloads WildRig from its official GitHub releases and checks the download against the checksum GitHub publishes. JAM writes the start script using the rules below.</p>
+      <details class="adv"><summary>Script rules</summary><pre class="rules" id="rules"></pre></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ============================== DIALOGS ============================== -->
+<dialog id="benchDlg">
+  <form method="dialog" class="dlg">
+    <h2>Intensity Benchmark</h2>
+    <p class="muted">Runs WildRig at each intensity, low to high, and looks for the highest hashrate with the steadiest graphics card use. Mining stops while it runs, then carries on.</p>
+    <div class="grid5" id="benchSetup">
+      <label class="field"><span>From</span><input type="number" id="b-from" step="0.5" min="0"></label>
+      <label class="field"><span>To</span><input type="number" id="b-to" step="0.5" min="0"></label>
+      <label class="field"><span>Step</span><input type="number" id="b-step" step="0.5" min="0.1"></label>
+      <label class="field"><span>Warm-up (s)</span><input type="number" id="b-warmup" step="5" min="5"></label>
+      <label class="field"><span>Measure (s)</span><input type="number" id="b-seconds" step="10" min="20"></label>
+    </div>
+    <p class="muted small" id="benchEta"></p>
+    <p id="benchProgress" class="result" hidden></p>
+    <table class="tbl" id="benchTable"></table>
+    <p class="muted small" id="benchHelp" hidden>Usual use is the card's typical load during the step. Deepest dip is how far it fell below that at its worst; 100% means it dropped to nothing. Steady means no dip deeper than 15%.</p>
+    <div class="row end">
+      <button class="btn ghost" type="button" id="benchClose">Close</button>
+      <button class="btn" type="button" id="benchCancel" hidden>Stop benchmark</button>
+      <button class="btn primary" type="button" id="benchStart">Start benchmark</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="defDlg">
+  <form method="dialog" class="dlg">
+    <h2>Before JAM downloads WildRig</h2>
+    <p>Antivirus programs, including Windows Defender, often remove mining software even when you chose to install it. If that happens, JAM can't mine.</p>
+    <p>JAM can ask Windows Defender to trust one folder, the one it keeps WildRig in. Windows will ask for your permission. Defender stays switched on and keeps scanning everything else. You can undo this in Settings at any time.</p>
+    <p class="mono small" id="defDlgFolder"></p>
+    <div class="row end">
+      <button class="btn ghost" type="button" id="defDlgSkip">Not now</button>
+      <button class="btn primary" type="button" id="defDlgAdd">Trust the folder</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="tooltip" id="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
