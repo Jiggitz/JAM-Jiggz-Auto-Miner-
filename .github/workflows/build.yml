@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: npm ci
+      - name: Build the stand-in wildrig.exe for the script tests
+        run: go build -o ../bin/wildrig.exe .
+        working-directory: test/fixtures/fakewildrig
+      - run: npm test
+      - name: Build the installer (unsigned)
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JAM-installer-unsigned
+          path: |
+            dist/*.exe
+            dist/latest.yml
+          if-no-files-found: error
