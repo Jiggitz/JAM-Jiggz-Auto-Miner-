@@ -5,11 +5,11 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = Object.freeze({
-  // --- Mining form. The first four are the first-launch defaults Rob gave. ---
+  // --- Mining form. The first three are the first-launch defaults Rob gave; intensity starts blank (auto). ---
   algo: 'pearlhash',
   url: 'pool.pearlhash.xyz:9000',
   user: 'prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75',
-  intensity: '4',
+  intensity: '',             // blank = WildRig picks (auto)
   worker: '',
   pass: '',
   custom: '',

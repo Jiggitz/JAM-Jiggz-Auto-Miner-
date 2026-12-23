@@ -26,9 +26,9 @@ The form comes filled in with:
 | Algorithm | `pearlhash` |
 | Pool URL | `pool.pearlhash.xyz:9000` |
 | Wallet & login | `prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75` |
-| Intensity | `4` |
+| Intensity | blank, which lets WildRig choose (auto) |
 
-Change anything you like. Settings are saved as you go, in `%APPDATA%\JAM\settings.json`, and stay that way through app updates.
+Change anything you like and press Save. Settings are kept in `%APPDATA%\JAM\settings.json`, and stay that way through app updates.
 
 ## Windows Defender
 

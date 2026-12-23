@@ -25,16 +25,15 @@ test('settings: first launch gives the defaults Rob chose, and they persist', ()
   assert.equal(first.algo, 'pearlhash');
   assert.equal(first.url, 'pool.pearlhash.xyz:9000');
   assert.equal(first.user, 'prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75');
-  assert.equal(first.intensity, '4');
-  assert.equal(first.worker + first.pass + first.custom, '');
+  assert.equal(first.intensity + first.worker + first.pass + first.custom, '', 'intensity starts blank, which means auto');
   assert.equal(first.resumeAfterMinutes, 1);
   assert.equal(first.gpuThreshold, 25);
-  a.save({ worker: 'One', intensity: '', resumeAfterMinutes: 3 });
+  a.save({ worker: 'One', intensity: '4', pass: '', resumeAfterMinutes: 3 });
   const b = new SettingsStore(dir);
   const again = b.load();
   assert.equal(b.firstLaunch, false);
   assert.equal(again.worker, 'One');
-  assert.equal(again.intensity, '', 'a cleared field stays cleared');
+  assert.equal(again.intensity, '4');
   assert.equal(again.resumeAfterMinutes, 3);
 });
 
@@ -291,4 +290,21 @@ test('probe readings are normalised', () => {
   assert.equal(r.controller, true);
   assert.equal(r.gpus.length, 1, 'PowerShell turns a one-item list into an object');
   assert.equal(parseReading('not json'), null);
+});
+
+// ------------------------------------------------------------- defender
+test('defender: outcomes are explained in plain words, never as a raw command', () => {
+  const d = require('../src/main/defender');
+  assert.equal(d.describe('add', { kind: 'ok', listed: true }).ok, true);
+  assert.match(d.describe('add', { kind: 'declined' }).message, /declined/);
+  assert.match(d.describe('add', { kind: 'error', text: 'Operation failed with the following error: 0x800106ba' }).message, /another antivirus/);
+  const refused = d.describe('add', { kind: 'error', text: 'Access denied' });
+  assert.match(refused.message, /Access denied/);
+  assert.match(refused.message, /Windows Security/);
+  assert.equal(d.describe('add', { kind: 'ok', listed: false }).ok, false);
+  for (const o of [{ kind: 'failed', text: '' }, { kind: 'error', text: 'x' }, { kind: 'declined' }]) assert.ok(!/powershell|-Command|Start-Process/i.test(d.describe('add', o).message));
+  const script = d.elevatedScript("C:\\Users\\O'Brien\\JAM\\wildrig", 'add', 'C:\\t\\r.txt');
+  assert.match(script, /Add-MpPreference -ExclusionPath \$folder/);
+  assert.match(script, /'C:\\Users\\O''Brien\\JAM\\wildrig'/);
+  assert.ok(!/Set-MpPreference|DisableRealtime/i.test(script), 'only ever a folder exclusion');
 });

@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const s = require('../src/main/script');
 const { DEFAULTS } = require('../src/main/settings');
 
-const base = { ...DEFAULTS };
+const base = { ...DEFAULTS, intensity: '4' };
 const line = (settings, known) => s.buildScript(settings, known).commandLine;
 
 test('first-launch defaults produce the expected command', () => {
-  const r = s.buildScript(base);
+  const r = s.buildScript(DEFAULTS);
   assert.equal(r.ok, true);
-  assert.equal(r.commandLine, '"%~dp0wildrig.exe" --algo "pearlhash" --url "pool.pearlhash.xyz:9000" --user "prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75" --gpu-intensity "4"');
+  assert.equal(r.commandLine, '"%~dp0wildrig.exe" --algo "pearlhash" --url "pool.pearlhash.xyz:9000" --user "prl1pp2gm9jljrwtcd3wtqjm7e7aayru6avz3qrq5dyfzkk0geep2kd6s9s9n75"');
 });
 
 test('blank optional fields are left out, never written without a value', () => {

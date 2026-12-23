@@ -104,6 +104,8 @@ input.warned { border-color: var(--warn); }
 .msg.err { color: var(--bad); }
 .msg.warn { color: var(--warn); }
 .adv { margin-top: 16px; }
+.save-row { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+#saveState.unsaved { color: var(--warn); }
 .adv summary { cursor: pointer; color: var(--muted); }
 .switch, .radio, .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; }

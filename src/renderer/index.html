@@ -39,7 +39,7 @@
   <div class="cols">
     <div class="card">
       <h2>Mining settings</h2>
-      <p class="muted">Saved automatically. They stay as you leave them, including after updates.</p>
+      <p class="muted">Press Save to keep your changes. Saved settings stay as they are, including after updates.</p>
       <div class="grid2">
         <label class="field"><span>Algorithm</span><input id="f-algo" spellcheck="false" autocomplete="off"><em class="msg"></em></label>
         <label class="field"><span>Pool URL</span><input id="f-url" spellcheck="false" autocomplete="off" placeholder="host:port"><em class="msg"></em></label>
@@ -65,6 +65,10 @@
         </div>
         <p class="muted small">The backup pool is passed to WildRig as a second pool. This form has not been confirmed with pearlhash yet, so test it before relying on it.</p>
       </details>
+      <div class="row save-row">
+        <button class="btn primary" id="saveBtn">Save</button>
+        <span class="muted small" id="saveState" role="status"></span>
+      </div>
     </div>
 
     <div class="side">

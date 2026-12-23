@@ -101,9 +101,26 @@
     if (r && r.settings) settings = r.settings;
   }
   for (const k of FORM) {
-    $(`f-${k}`).addEventListener('input', schedulePreview);
-    $(`f-${k}`).addEventListener('change', () => { save({ [k]: $(`f-${k}`).value.trim() }); preview(); });
+    $(`f-${k}`).addEventListener('input', () => { schedulePreview(); markSaved(); });
   }
+  const isDirty = () => FORM.some((k) => $(`f-${k}`).value.trim() !== String(settings[k] ?? ''));
+  function markSaved(justSaved) {
+    const dirty = isDirty();
+    const el = $('saveState');
+    el.textContent = dirty ? 'Unsaved changes' : justSaved ? 'Saved' : '';
+    el.className = `muted small ${dirty ? 'unsaved' : ''}`;
+    $('saveBtn').disabled = !dirty;
+  }
+  /** Save the mining form. While mining, the miner restarts with the new settings. */
+  async function saveForm() {
+    const d = draft();
+    for (const k of FORM) { d[k] = d[k].trim(); $(`f-${k}`).value = d[k]; }
+    await save(d);
+    markSaved(true);
+    return preview();
+  }
+  $('saveBtn').addEventListener('click', saveForm);
+  document.querySelector('#tab-miner').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id.startsWith('f-')) saveForm(); });
   for (const k of TOGGLES) $(`s-${k}`).addEventListener('change', (e) => save({ [k]: e.target.checked }));
   for (const k of NUMBERS) $(`s-${k}`).addEventListener('change', async (e) => { await save({ [k]: Number(e.target.value) }); e.target.value = settings[k]; });
   $('s-scheduleStart').addEventListener('change', (e) => save({ scheduleStartMin: timeToMin(e.target.value) }));
@@ -125,9 +142,7 @@
     try {
       if (status && status.started) await jam.call('stop');
       else {
-        for (const k of FORM) settings[k] = $(`f-${k}`).value.trim();
-        await save(draft());
-        const p = await preview();
+        const p = await saveForm();
         if (!p.ok) { showTab('miner'); return; }
         await jam.call('start');
       }
@@ -192,7 +207,7 @@
   $('testBtn').addEventListener('click', async () => {
     const out = $('testResult');
     out.hidden = false; out.className = 'result'; out.textContent = 'Testing for up to 60 seconds…';
-    await save(draft());
+    await saveForm();
     const r = await jam.call('test');
     out.className = `result ${r.ok ? 'ok' : 'fail'}`;
     out.textContent = r.message;
@@ -380,7 +395,7 @@
   $('benchClose').addEventListener('click', () => benchDlg.close());
   $('benchCancel').addEventListener('click', () => jam.call('bench:cancel'));
   $('benchStart').addEventListener('click', async () => {
-    await save(draft());
+    await saveForm();
     benchState = { running: true, steps: [], phase: 'starting' };
     renderBench();
     const r = await jam.call('bench:start', benchInputs());
@@ -414,7 +429,7 @@
         : s.usualGpu == null ? h('span', { class: 'tag', text: 'No reading' })
           : s.steady ? h('span', { class: 'tag good', text: 'Steady' }) : h('span', { class: 'tag warn', text: 'Dips' });
       const use = h('button', { class: 'link', type: 'button', text: 'Use' });
-      use.addEventListener('click', async () => { $('f-intensity').value = String(s.intensity); await save({ intensity: String(s.intensity) }); preview(); benchDlg.close(); });
+      use.addEventListener('click', async () => { $('f-intensity').value = String(s.intensity); await saveForm(); benchDlg.close(); });
       return h('tr', { class: !running && i === b.bestIndex ? 'best' : '' },
         h('td', { text: String(s.intensity) }), h('td', { class: 'num', text: s.hashrate ? hashText(s.hashrate) : '–' }),
         h('td', { class: 'num', text: pct(s.usualGpu) }), h('td', { class: 'num', text: s.deepestDip == null ? '–' : `${Math.round(s.deepestDip)}%` }),
@@ -458,6 +473,7 @@
     appVersion = init.version;
     $('rules').textContent = init.rules || '';
     fillForm();
+    markSaved();
     init.lines.forEach(addLine);
     renderTop();
     preview();
