@@ -421,14 +421,13 @@ function createWindow(show) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  // Once mining has been started, X and minimise tuck JAM into the tray instead.
+  // X and minimise always tuck JAM into the tray. Quit is in the tray menu.
   win.on('close', (e) => {
-    if (quitting || !state.started) return;
+    if (quitting) return;
     e.preventDefault();
     hideToTray();
   });
   win.on('minimize', (e) => {
-    if (!state.started) return;
     e.preventDefault();
     hideToTray();
   });
@@ -441,7 +440,7 @@ function hideToTray() {
   win.hide();
   const s = store.get();
   if (!s.trayHintShown && Notification.isSupported()) {
-    new Notification({ title: 'JAM is still running', body: 'Mining continues from the system tray. Right-click the JAM icon for Pause, Mine now and Quit.' }).show();
+    new Notification({ title: 'JAM is still running', body: 'JAM stays in the system tray. Right-click its icon for Pause, Mine now and Quit.' }).show();
     store.save({ trayHintShown: true });
   }
 }
@@ -584,7 +583,7 @@ function readRules() {
 
 // --------------------------------------------------------------- lifecycle
 app.on('second-instance', showWindow);
-app.on('window-all-closed', () => { if (!state.started) quit(); });
+app.on('window-all-closed', () => { /* JAM stays in the tray; Quit is in the tray menu */ });
 app.on('before-quit', () => { quitting = true; });
 
 app.whenReady().then(async () => {
