@@ -14,7 +14,7 @@ JAM is a Windows app that runs the [WildRig Multi](https://github.com/andru-kun/
 - **Intensity Benchmark.** Tries each intensity from low to high and measures hashrate and how steady the graphics card's use stays. It recommends the fastest intensity without dips, and shows every result so you can pick another.
 - **Test settings.** Runs WildRig for up to a minute to confirm the settings connect.
 - **Schedule.** Optional hours in which JAM never mines.
-- **Startup and power.** Start with Windows, start mining automatically, keep the PC awake, and optionally turn the screen off when mining resumes.
+- **Startup and power.** Start with Windows, start minimized in the tray, start mining automatically, keep the PC awake, and optionally turn the screen off when mining resumes.
 - **Updates itself.** On launch JAM checks this repository's releases and installs a newer signed version. Your settings are kept.
 
 ## First launch

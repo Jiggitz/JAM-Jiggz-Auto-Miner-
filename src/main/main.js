@@ -569,7 +569,9 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
   updateTray();
 
-  createWindow(!launchedAtLogin && !store.get().resumeAfterUpdate);
+  // Started by Windows: show the window unless "Start minimized" is on.
+  const startHidden = (launchedAtLogin && store.get().startMinimized) || store.get().resumeAfterUpdate;
+  createWindow(!startHidden);
   probe.start('', 2000);
   await stopLeftoverMiner(); // if JAM was closed abruptly last time
 
