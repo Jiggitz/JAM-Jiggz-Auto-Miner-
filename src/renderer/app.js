@@ -239,6 +239,15 @@
     return h('div', { class: 'tile' }, h('div', { class: 'label', text: label }),
       h('div', { class: 'value' }, value, unit ? h('small', { text: unit }) : null), sub ? h('div', { class: 'sub', text: sub }) : null);
   }
+  /** The pool's figure for this PC's worker name. WildRig's own output is not used for hashrate. */
+  function poolRate() {
+    const p = status.pool;
+    if (!p) return '–';
+    if (!status.worker) return p.workers.length === 1 && p.workers[0].hashrate ? hashText(p.workers[0].hashrate) : 'Set a worker name to see it';
+    const mine = p.workers.filter((w) => w.name === status.worker);
+    const total = mine.reduce((a, w) => a + w.hashrate, 0);
+    return total ? hashText(total) : mine.length ? 'No reading yet' : 'Not connected';
+  }
   function renderLive() {
     if (!status || !$('tab-live').classList.contains('active')) return;
     const p = status.pool;
@@ -275,10 +284,8 @@
         h('div', {}, h('span', { text: 'Fan' }), h('b', { text: pct(g.fan) })))));
     if (!cards.length) cards.push(h('p', { class: 'muted small', text: status.platformSupported ? 'Card temperature, power and fan are shown for NVIDIA cards.' : 'GPU readings are available on Windows.' }));
     $('gpuCards').replaceChildren(...cards);
-    const st = status.stats || {};
     const kv = [
-      ['WildRig hashrate', st.hashrate ? hashText(st.hashrate) : '–'],
-      ['Shares accepted / rejected', `${st.accepted || 0} / ${st.rejected || 0}`],
+      [status.worker ? `This PC at the pool (${status.worker})` : 'This PC at the pool', poolRate()],
       ['Miner restarts', String(status.restarts || 0)],
       ['WildRig using the card', s && status.sensorsFresh && s.minerGpu != null ? pct(s.minerGpu) : '–'],
       ['Other programs using the card', s && status.sensorsFresh && s.otherGpu != null ? pct(s.otherGpu) : '–'],
@@ -385,13 +392,13 @@
   function benchEta() {
     const b = benchInputs();
     const n = b.step > 0 && b.to >= b.from ? Math.floor((b.to - b.from) / b.step + 1e-9) + 1 : 0;
-    $('benchEta').textContent = n ? `${n} intensities, about ${Math.ceil((n * (b.warmup + b.seconds + 5)) / 60)} minutes. It stops early if WildRig refuses an intensity.` : 'Enter a range, for example 1 to 8.';
+    $('benchEta').textContent = n ? `${n} intensities, about ${Math.ceil((n * (b.warmup + b.seconds + 15)) / 60)} minutes. It stops early if WildRig refuses an intensity.` : 'Enter a range, for example 1 to 8.';
   }
   ['b-from', 'b-to', 'b-step', 'b-warmup', 'b-seconds'].forEach((id) => $(id).addEventListener('input', benchEta));
   $('benchOpen').addEventListener('click', () => {
     if (!benchState || !benchState.running) {
       $('b-from').value = settings.benchFrom; $('b-to').value = settings.benchTo; $('b-step').value = settings.benchStep;
-      $('b-warmup').value = settings.benchWarmupSeconds; $('b-seconds').value = settings.benchSeconds;
+      $('b-warmup').value = settings.benchWarmupSeconds; $('b-seconds').value = status && status.poolSupported ? Math.max(150, settings.benchSeconds) : settings.benchSeconds;
     }
     benchEta(); renderBench(); benchDlg.showModal();
   });
@@ -416,7 +423,7 @@
     prog.className = 'result';
     if (b.error) { prog.className = 'result fail'; prog.textContent = b.error; }
     else if (running) {
-      prog.textContent = b.intensity == null ? 'Starting…' : `Intensity ${b.intensity} (${b.index + 1} of ${b.total}): ${b.phase === 'warmup' ? 'warming up' : b.phase === 'measuring' ? 'measuring' : 'finishing'}…`;
+      prog.textContent = b.intensity == null ? 'Starting…' : `Intensity ${b.intensity} (${b.index + 1} of ${b.total}): ${b.phase === 'warmup' ? 'warming up' : b.phase === 'measuring' ? 'measuring' : b.phase === 'waiting-pool' ? 'waiting for the pool to report its hashrate' : 'finishing'}…`;
     } else if (b.cancelled) prog.textContent = 'Benchmark stopped.';
     else if (b.bestIndex >= 0) {
       prog.className = 'result ok';
@@ -426,7 +433,7 @@
 
     const steps = b.steps || [];
     $('benchHelp').hidden = !steps.length;
-    const head = h('tr', {}, ...['Intensity', 'Hashrate', 'Usual use', 'Deepest dip', 'Average dip', 'Dips', 'Result', ''].map((t, i) => h('th', { class: i > 0 && i < 6 ? 'num' : '', text: t })));
+    const head = h('tr', {}, ...['Intensity', b.viaPool === false ? 'Hashrate' : 'Pool hashrate', 'Usual use', 'Deepest dip', 'Average dip', 'Dips', 'Result', ''].map((t, i) => h('th', { class: i > 0 && i < 6 ? 'num' : '', text: t })));
     const rows = steps.map((s, i) => {
       const tag = s.exited || s.failed ? h('span', { class: 'tag bad', text: s.exited ? 'WildRig quit' : 'Failed' })
         : s.usualGpu == null ? h('span', { class: 'tag', text: 'No reading' })
@@ -434,7 +441,7 @@
       const use = h('button', { class: 'link', type: 'button', text: 'Use' });
       use.addEventListener('click', async () => { $('f-intensity').value = String(s.intensity); await saveForm(); benchDlg.close(); });
       return h('tr', { class: !running && i === b.bestIndex ? 'best' : '' },
-        h('td', { text: String(s.intensity) }), h('td', { class: 'num', text: s.hashrate ? hashText(s.hashrate) : '–' }),
+        h('td', { text: String(s.intensity) }), h('td', { class: 'num', text: s.hashrate ? hashText(s.hashrate) : s.exited || s.failed ? '–' : 'No reading' }),
         h('td', { class: 'num', text: pct(s.usualGpu) }), h('td', { class: 'num', text: s.deepestDip == null ? '–' : `${Math.round(s.deepestDip)}%` }),
         h('td', { class: 'num', text: s.averageDip == null ? '–' : `${s.averageDip.toFixed(1)}%` }), h('td', { class: 'num', text: String(s.dips ?? '–') }),
         h('td', {}, tag), h('td', {}, s.exited || s.failed ? null : use));

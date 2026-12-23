@@ -48,8 +48,8 @@ const DEFAULTS = Object.freeze({
   benchFrom: 1,
   benchTo: 8,
   benchStep: 1,
-  benchSeconds: 90,          // measured time per intensity, after a warm-up
-  benchWarmupSeconds: 45,
+  benchSeconds: 180,         // the pool refreshes a worker's hashrate about every 2 minutes          // measured time per intensity, after a warm-up
+  benchWarmupSeconds: 60,
 
   // --- Remembered facts (not user-facing toggles). ---
   defenderExclusionAsked: false,

@@ -185,7 +185,7 @@
 <dialog id="benchDlg">
   <form method="dialog" class="dlg">
     <h2>Intensity Benchmark</h2>
-    <p class="muted">Runs WildRig at each intensity, low to high, and looks for the highest hashrate with the steadiest graphics card use. Mining stops while it runs, then carries on.</p>
+    <p class="muted">Runs WildRig at each intensity, low to high, and looks for the highest hashrate with the steadiest graphics card use. Mining stops while it runs, then carries on. Hashrate is read from your pool account: each step mines under its own worker name (TEST1, TEST2 and so on), and your own worker name is not changed. The pool refreshes its figure about every 2 minutes, so each step is measured for at least 150 seconds.</p>
     <div class="grid5" id="benchSetup">
       <label class="field"><span>From</span><input type="number" id="b-from" step="0.5" min="0"></label>
       <label class="field"><span>To</span><input type="number" id="b-to" step="0.5" min="0"></label>
@@ -196,7 +196,7 @@
     <p class="muted small" id="benchEta"></p>
     <p id="benchProgress" class="result" hidden></p>
     <table class="tbl" id="benchTable"></table>
-    <p class="muted small" id="benchHelp" hidden>Usual use is the card's typical load during the step. Deepest dip is how far it fell below that at its worst; 100% means it dropped to nothing. Steady means no dip deeper than 15%.</p>
+    <p class="muted small" id="benchHelp" hidden>Usual use is the card's typical load during the step. Deepest dip is how far it fell below that at its worst; 100% means it dropped to nothing. Steady means no dip deeper than 15%. "No reading" means the pool had not reported a hashrate for that step in time.</p>
     <div class="row end">
       <button class="btn ghost" type="button" id="benchClose">Close</button>
       <button class="btn" type="button" id="benchCancel" hidden>Stop benchmark</button>
