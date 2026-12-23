@@ -38,8 +38,8 @@ const DEFAULTS = Object.freeze({
 
   // --- Startup. ---
   startWithWindows: false,
-  startMinimized: false,     // when Windows starts JAM, open in the tray without a window
-  autoStartMining: false,    // start mining as soon as JAM launches
+  startMinimized: false,     // open in the tray without a window, on every launch
+  autoStartMining: false,    // start mining as soon as JAM launches, on every launch
 
   // --- WildRig updates. ---
   autoUpdateWildRig: false,  // true: install new WildRig versions without asking. false: ask first.

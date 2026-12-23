@@ -109,7 +109,6 @@ input.warned { border-color: var(--warn); }
 .adv summary { cursor: pointer; color: var(--muted); }
 .switch, .radio, .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; }
-.switch.off { opacity: .5; cursor: default; }
 .switch span { width: 36px; height: 20px; border-radius: 10px; background: #2a3142; position: relative; flex: none; transition: background .15s; }
 .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #aab2c5; transition: transform .15s; }
 .switch input:checked + span { background: var(--accent); }

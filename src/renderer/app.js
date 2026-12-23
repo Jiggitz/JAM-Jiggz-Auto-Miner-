@@ -19,7 +19,6 @@
 
   const FORM = ['algo', 'url', 'user', 'worker', 'pass', 'intensity', 'custom', 'gpuList', 'tempLimit', 'backupUrl', 'backupUser'];
   const TOGGLES = ['pauseWhenActive', 'pauseOnGpuUse', 'scheduleEnabled', 'startWithWindows', 'startMinimized', 'autoStartMining', 'autoUpdateWildRig'];
-  const NEEDS_STARTUP = ['startMinimized', 'autoStartMining'];
   const NUMBERS = ['resumeAfterMinutes', 'gpuThreshold', 'restartDelaySeconds', 'statsRefreshSeconds'];
 
   let settings = {};
@@ -122,9 +121,7 @@
   }
   $('saveBtn').addEventListener('click', saveForm);
   document.querySelector('#tab-miner').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id.startsWith('f-')) saveForm(); });
-  // The two start-up options only mean something when JAM starts with Windows.
-  function syncStartup() { for (const k of NEEDS_STARTUP) { $(`s-${k}`).disabled = !settings.startWithWindows; $(`s-${k}`).closest('.switch').classList.toggle('off', !settings.startWithWindows); } }
-  for (const k of TOGGLES) $(`s-${k}`).addEventListener('change', async (e) => { await save({ [k]: e.target.checked }); syncStartup(); });
+  for (const k of TOGGLES) $(`s-${k}`).addEventListener('change', (e) => save({ [k]: e.target.checked }));
   for (const k of NUMBERS) $(`s-${k}`).addEventListener('change', async (e) => { await save({ [k]: Number(e.target.value) }); e.target.value = settings[k]; });
   $('s-scheduleStart').addEventListener('change', (e) => save({ scheduleStartMin: timeToMin(e.target.value) }));
   $('s-scheduleEnd').addEventListener('change', (e) => save({ scheduleEndMin: timeToMin(e.target.value) }));
@@ -483,7 +480,6 @@
     appVersion = init.version;
     $('rules').textContent = init.rules || '';
     fillForm();
-    syncStartup();
     markSaved();
     init.lines.forEach(addLine);
     renderTop();

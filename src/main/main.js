@@ -20,7 +20,6 @@ const selfUpdate = require('./selfupdate');
 const AUTOSTART_FLAG = '--autostart';
 const MAX_LINES = 3000;
 const isWin = process.platform === 'win32';
-const launchedAtLogin = process.argv.includes(AUTOSTART_FLAG);
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -602,8 +601,9 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
   updateTray();
 
-  // Started by Windows: show the window unless "Start minimized" is on.
-  const startHidden = (launchedAtLogin && store.get().startMinimized) || store.get().resumeAfterUpdate;
+  // "Start minimized" applies to every launch, whoever starts JAM. Opening JAM
+  // again while it is running in the tray still shows the window (second-instance).
+  const startHidden = store.get().startMinimized || store.get().resumeAfterUpdate;
   createWindow(!startHidden);
   probe.start('', 2000);
   await stopLeftoverMiner(); // if JAM was closed abruptly last time
@@ -620,7 +620,8 @@ app.whenReady().then(async () => {
 
   const resume = store.get().resumeAfterUpdate;
   if (resume) store.save({ resumeAfterUpdate: false });
-  if (resume || (launchedAtLogin && store.get().autoStartMining)) await startMining();
+  // Automatic mining also applies to every launch.
+  if (resume || store.get().autoStartMining) await startMining();
 
   // JAM's own updates, from its GitHub releases.
   selfUpdate.start({
