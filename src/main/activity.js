@@ -4,12 +4,22 @@
 // Rob's rule: look at what the person is *doing*, never at what is merely open.
 // An Explorer window, a browser tab or an idle program produces none of these:
 //   - mouse / keyboard input (Windows' own last-input clock)
-//   - controller buttons or sticks (from the renderer's Gamepad API)
+//   - controller buttons or sticks (XInput, from the sensor probe)
 //   - another program using the GPU past a threshold (WildRig's own use excluded
 //     upstream). This is also how video, games and full-screen apps are caught,
 //     rather than detecting those directly.
+//
+// Two kinds of "in use" are kept apart on purpose:
+//   - A *person* at the desk (input or controller) holds the pause for the full
+//     resume delay after their last action, so a glance away doesn't restart mining.
+//   - *Another program competing for the GPU* holds the pause only while it is
+//     actually running, plus a short grace. This matters: a background program
+//     (an antivirus sweep, a browser) that uses the card for a few seconds now
+//     and then must NOT keep an idle PC paused for a full minute each time, or
+//     mining never resumes. This was the cause of JAM silently sitting paused.
 
 const GPU_SAMPLES_NEEDED = 3; // sustained use, so one brief spike doesn't pause mining
+const GPU_GRACE_MS = 12000; // how long after another program frees the GPU before mining resumes
 
 const REASONS = {
   input: 'Mouse or keyboard in use',
@@ -20,9 +30,10 @@ const REASONS = {
 class ActivityTracker {
   constructor(config = {}) {
     this.configure(config);
-    this.lastActiveAt = null;
-    this.lastReason = null;
+    this.inputActiveAt = null; // ms of the last mouse/keyboard/controller action
+    this.inputReason = null;
     this.gpuStreak = 0;
+    this.gpuBusyUntil = 0; // ms until which another program's GPU use holds the pause
   }
 
   configure(config) {
@@ -37,34 +48,38 @@ class ActivityTracker {
    * @returns {{present, reason, reasonKey, resumeInMs}}
    */
   update(now, s = {}) {
-    const mark = (at, reason) => {
-      if (this.lastActiveAt === null || at >= this.lastActiveAt) {
-        this.lastActiveAt = at;
-        this.lastReason = reason;
-      }
-    };
-
+    // A person at the keyboard/mouse: Windows reports seconds since the last input.
     if (Number.isFinite(s.idleSeconds)) {
       const at = now - Math.max(0, s.idleSeconds) * 1000;
-      if (this.lastActiveAt === null || at > this.lastActiveAt) mark(at, 'input');
+      if (this.inputActiveAt === null || at > this.inputActiveAt) { this.inputActiveAt = at; this.inputReason = 'input'; }
     }
-    if (s.controller) mark(now, 'controller');
+    // A controller button/stick since the last reading.
+    if (s.controller) { this.inputActiveAt = now; this.inputReason = 'controller'; }
 
+    // Another program competing for the GPU, held only while it is actually busy.
     if (this.useGpu && Number.isFinite(s.otherGpu) && s.otherGpu > this.gpuThreshold) {
       this.gpuStreak += 1;
-      if (this.gpuStreak >= GPU_SAMPLES_NEEDED) mark(now, 'gpu');
+      if (this.gpuStreak >= GPU_SAMPLES_NEEDED) this.gpuBusyUntil = now + GPU_GRACE_MS;
     } else if (Number.isFinite(s.otherGpu)) {
       this.gpuStreak = 0;
     }
 
-    if (this.lastActiveAt === null) return { present: false, reason: null, reasonKey: null, resumeInMs: 0 };
-    const since = now - this.lastActiveAt;
-    const present = since < this.resumeAfterMs;
+    const inputFor = this.inputActiveAt === null ? Infinity : now - this.inputActiveAt;
+    const inputResumeInMs = inputFor < this.resumeAfterMs ? this.resumeAfterMs - inputFor : 0;
+    const gpuResumeInMs = now < this.gpuBusyUntil ? this.gpuBusyUntil - now : 0;
+
+    // Whichever reason has longer left to wait decides the countdown shown.
+    let reasonKey = null;
+    let resumeInMs = 0;
+    if (inputResumeInMs > 0) { reasonKey = this.inputReason; resumeInMs = inputResumeInMs; }
+    if (gpuResumeInMs > resumeInMs) { reasonKey = 'gpu'; resumeInMs = gpuResumeInMs; }
+
+    const present = resumeInMs > 0;
     return {
       present,
-      reason: present ? REASONS[this.lastReason] : null,
-      reasonKey: present ? this.lastReason : null,
-      resumeInMs: present ? this.resumeAfterMs - since : 0,
+      reason: present ? REASONS[reasonKey] : null,
+      reasonKey: present ? reasonKey : null,
+      resumeInMs,
     };
   }
 }
@@ -98,4 +113,4 @@ function scheduleBlocks(sched, date = new Date()) {
   return start < end ? (m >= start && m < end) : (m >= start || m < end);
 }
 
-module.exports = { ActivityTracker, decide, scheduleBlocks, REASONS, GPU_SAMPLES_NEEDED };
+module.exports = { ActivityTracker, decide, scheduleBlocks, REASONS, GPU_SAMPLES_NEEDED, GPU_GRACE_MS };

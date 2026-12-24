@@ -73,6 +73,21 @@
     $('s-scheduleStart').value = minToTime(settings.scheduleStartMin);
     $('s-scheduleEnd').value = minToTime(settings.scheduleEndMin);
     document.querySelectorAll('input[name=powerMode]').forEach((r) => { r.checked = r.value === settings.powerMode; });
+    renderBgNote();
+  }
+
+  // Explains the F12 ×3 silent-background shortcut, and whether it's armed.
+  function renderBgNote() {
+    const el = $('bgNote');
+    if (!el) return;
+    const bg = status && status.background;
+    if (bg && bg.available) {
+      el.textContent = bg.hotkeyArmed === false
+        ? 'Silent background mode: press F12 three times to hide JAM completely (no window, taskbar or tray icon); three times again to bring it back. F12 is in use by another program right now, so JAM could not claim it — close that program or change its shortcut. Reopening JAM also brings it back.'
+        : 'Silent background mode is on: press F12 three times to hide JAM completely (no window, taskbar button or tray icon), and three times again to bring it back. The choice is kept across restarts, and reopening JAM also brings it back.';
+    } else {
+      el.textContent = 'Turn on all three options above to unlock silent background mode: F12 three times then hides JAM completely (no window, taskbar button or tray icon).';
+    }
   }
 
   let previewTimer = null;
@@ -477,7 +492,7 @@
   $('defDlgSkip').addEventListener('click', async () => { $('defDlg').close(); await jam.call('defender:skip'); await jam.call('wildrig:update'); });
 
   // ----------------------------------------------------------------- init
-  jam.on('status', (s) => { status = s; renderTop(); renderLive(); });
+  jam.on('status', (s) => { status = s; renderTop(); renderLive(); renderBgNote(); });
   jam.on('output', addLine);
   jam.on('bench', (b) => { benchState = b; renderBench(); renderTop(); });
   setInterval(() => { if (status) { renderTop(); } }, 1000);

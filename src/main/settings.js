@@ -55,6 +55,7 @@ const DEFAULTS = Object.freeze({
   defenderExclusionAsked: false,
   defenderExclusionAdded: false, // JAM added it; Windows hides the real list from non-admins
   trayHintShown: false,
+  silentBackground: false,   // F12 ×3: run with no window, taskbar button or tray icon; kept across restarts
   resumeAfterUpdate: false,  // JAM restarted itself to update while mining
 });
 
