@@ -126,11 +126,19 @@ async function getJson(fetchFn, url) {
 async function fetchSummary(fetchFn, wallet) {
   const w = String(wallet || '').trim();
   if (!w) throw new Error('No wallet entered.');
+  const { account, price } = await fetchRaw(fetchFn, w);
+  return summarize(account, price);
+}
+
+/** The account data and the price as the pool sends them. */
+async function fetchRaw(fetchFn, wallet) {
+  const w = String(wallet || '').trim();
+  if (!w) throw new Error('No wallet entered.');
   const [account, price] = await Promise.all([
     getJson(fetchFn, `https://${POOL_HOST}/api/account/${encodeURIComponent(w)}`),
     getJson(fetchFn, `https://${POOL_HOST}/api/pearl-price`).catch(() => null),
   ]);
-  return summarize(account, price);
+  return { account, price };
 }
 
-module.exports = { workerHashrate, workerNames, fetchAccount, POOL_HOST, RANGES, isSupportedPool, accountPageUrl, formatHashrate, summarize, fetchSummary, bucketize };
+module.exports = { fetchRaw, workerHashrate, workerNames, fetchAccount, POOL_HOST, RANGES, isSupportedPool, accountPageUrl, formatHashrate, summarize, fetchSummary, bucketize };

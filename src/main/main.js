@@ -13,6 +13,7 @@ const { ActivityTracker, decide, scheduleBlocks } = require('./activity');
 const { SensorProbe, resourceFile } = require('./winprobe');
 const { OutputStats, stripAnsi } = require('./output');
 const pool = require('./pool');
+const { EarningsTracker } = require('./earnings');
 const defender = require('./defender');
 const bench = require('./benchmark');
 const selfUpdate = require('./selfupdate');
@@ -55,6 +56,9 @@ const state = {
 const lines = [];
 let keepAwakeId = null;
 let reconciling = false;
+// What this PC has earned since JAM was opened. Kept in memory only, so it starts at zero on every launch.
+let earnings = new EarningsTracker();
+let earningsWallet = null;
 let lastPoolFetch = 0;
 let poolBusy = false;
 let benchRun = null;
@@ -265,8 +269,14 @@ async function refreshPool(force = false) {
   poolBusy = true;
   lastPoolFetch = Date.now();
   try {
-    const summary = await pool.fetchSummary((u, o) => net.fetch(u, o), s.user);
-    summary.wallet = s.user.trim();
+    const wallet = s.user.trim();
+    const { account, price } = await pool.fetchRaw((u, o) => net.fetch(u, o), wallet);
+    const summary = pool.summarize(account, price);
+    summary.wallet = wallet;
+    // A different wallet is a different count, still from when JAM opened.
+    if (earningsWallet !== wallet) { earnings = new EarningsTracker(earnings.since); earningsWallet = wallet; }
+    earnings.sample(account, { worker: s.worker.trim(), mining: state.phase === 'mining' });
+    summary.thisPc = { ...earnings.total(), needsWorkerName: !s.worker.trim() && summary.workers.length > 1 };
     state.pool = summary;
     state.poolError = null;
   } catch (err) {

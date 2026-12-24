@@ -18,6 +18,7 @@ fs.mkdirSync(outDir, { recursive: true });
   let settings = { ...DEFAULTS, worker: 'One', defenderExclusionAsked: true };
   const account = accountFile ? JSON.parse(fs.readFileSync(accountFile, 'utf8')) : { connected_workers: [], balance_transactions: [] };
   const summary = pool.summarize(account, { usd: 1.47, usd_24h_change: 4.57 });
+  summary.thisPc = { since: Date.now() - 3 * 3600000, prl: 0.1532, settledPrl: 0.1, estimatedPrl: 0.0532, known: true, needsWorkerName: false };
   summary.wallet = settings.user;
   const status = {
     started: true, mode: 'auto', phase: 'mining', reason: null, resumeInMs: 0, busy: null, restarts: 1, miningSince: Date.now() - 5400000, problem: null,

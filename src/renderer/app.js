@@ -257,6 +257,13 @@
       const [hv, hu] = fmtHash(p.hashrate);
       tiles.push(tile('Live hashrate (pool)', hv, hu, `${p.totalGpus} GPU${p.totalGpus === 1 ? '' : 's'} connected`));
       tiles.push(tile('Workers online', String(p.workersOnline)));
+      if (p.thisPc) {
+        const e = p.thisPc;
+        const sub = e.needsWorkerName ? 'Set a worker name to see it' : !e.known ? 'working it out…' : [approx(e.prl), `estimate, since ${clock(e.since)}`].filter(Boolean).join(' · ');
+        const t = tile('This PC since JAM opened', e.needsWorkerName || !e.known ? '–' : prl(e.prl), e.needsWorkerName || !e.known ? null : 'PRL', sub);
+        t.title = 'An estimate. The pool pays the wallet as a whole, so JAM gives this PC its share of each hour\'s reward, based on its hashrate next to every worker on the wallet. It starts from zero each time JAM opens.';
+        tiles.push(t);
+      }
       tiles.push(tile('Balance', prl(p.balance, 2), 'PRL', approx(p.balance)));
       tiles.push(tile('Pending', `+${prl(p.pending, 2)}`, 'PRL', 'not yet matured'));
       tiles.push(tile('Last 4 hours', prl(p.credited.h4), 'PRL', approx(p.credited.h4)));
@@ -269,7 +276,7 @@
     $('poolNote').textContent = !status.poolSupported
       ? 'Pool figures are shown for pearlhash.xyz pools. For other pools, this page shows this PC only.'
       : status.poolError ? status.poolError
-        : p ? `Pool figures from pearlhash.xyz for ${p.wallet.slice(0, 10)}…${p.wallet.slice(-6)}, updated ${clock(p.fetchedAt)}.` : 'Reading the pool…';
+        : p ? `Pool figures from pearlhash.xyz for ${p.wallet.slice(0, 10)}…${p.wallet.slice(-6)}, updated ${clock(p.fetchedAt)}. "This PC since JAM opened" is an estimate: this PC's share of the wallet's hourly rewards, by hashrate.` : 'Reading the pool…';
 
     // This PC
     const s = status.sensors;
