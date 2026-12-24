@@ -76,17 +76,17 @@
     renderBgNote();
   }
 
-  // Explains the F12 ×3 silent-background shortcut, and whether it's armed.
+  // Explains the Ctrl+Alt+H ×3 silent-background shortcut, and whether it's armed.
   function renderBgNote() {
     const el = $('bgNote');
     if (!el) return;
     const bg = status && status.background;
     if (bg && bg.available) {
       el.textContent = bg.hotkeyArmed === false
-        ? 'Silent background mode: press F12 three times to hide JAM completely (no window, taskbar or tray icon); three times again to bring it back. F12 is in use by another program right now, so JAM could not claim it — close that program or change its shortcut. Reopening JAM also brings it back.'
-        : 'Silent background mode is on: press F12 three times to hide JAM completely (no window, taskbar button or tray icon), and three times again to bring it back. The choice is kept across restarts, and reopening JAM also brings it back.';
+        ? 'Silent background mode: press Ctrl + Alt + H three times to hide JAM completely (no window, taskbar or tray icon); three times again to bring it back. That shortcut is in use by another program right now, so JAM could not claim it — close that program or tell me and I can change the key. Reopening JAM also brings it back.'
+        : 'Silent background mode is on: press Ctrl + Alt + H three times to hide JAM completely (no window, taskbar button or tray icon), and three times again to bring it back. The choice is kept across restarts, and reopening JAM also brings it back.';
     } else {
-      el.textContent = 'Turn on all three options above to unlock silent background mode: F12 three times then hides JAM completely (no window, taskbar button or tray icon).';
+      el.textContent = 'Turn on all three options above to unlock silent background mode: Ctrl + Alt + H three times then hides JAM completely (no window, taskbar button or tray icon).';
     }
   }
 
