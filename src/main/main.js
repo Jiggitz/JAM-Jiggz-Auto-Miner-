@@ -28,7 +28,8 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 let win = null;
 let tray = null;
 let quitting = false;
-const hotkey = new MultiPress(3, 2000); // F12 ×3 toggles silent background mode
+const BG_HOTKEY = 'CommandOrControl+Alt+H'; // pressed 3× toggles silent background mode
+const hotkey = new MultiPress(3, 2000);
 let hotkeyArmed = false;
 let store;
 let wildrig;
@@ -507,13 +508,13 @@ function onHotkey() {
   else if (canEnterBackground(s)) setBackground(true);
 }
 
-// F12 is captured system-wide only while the feature is usable: all three start-up
+// The chord is captured system-wide only while the feature is usable: all three start-up
 // options on, or JAM already in background (so there is always a way back out).
 function armHotkey() {
   const s = store.get();
   const want = canEnterBackground(s) || s.silentBackground;
-  globalShortcut.unregister('F12');
-  hotkeyArmed = want ? globalShortcut.register('F12', onHotkey) : false;
+  globalShortcut.unregister(BG_HOTKEY);
+  hotkeyArmed = want ? globalShortcut.register(BG_HOTKEY, onHotkey) : false;
   return hotkeyArmed;
 }
 
@@ -593,7 +594,7 @@ function registerIpc() {
     const s = store.save(patch || {});
     tracker.configure(s);
     applyLoginItem();
-    // Turning a start-up option on or off can arm or disarm the F12 background hotkey.
+    // Turning a start-up option on or off can arm or disarm the background hotkey.
     if (canEnterBackground(before) !== canEnterBackground(s)) armHotkey();
     const miningKeys = ['algo', 'url', 'user', 'worker', 'pass', 'intensity', 'custom', 'gpuList', 'tempLimit', 'backupUrl', 'backupUser', 'restartDelaySeconds'];
     const changed = miningKeys.some((k) => before[k] !== s[k]);

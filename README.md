@@ -15,7 +15,7 @@ JAM is a Windows app that runs the [WildRig Multi](https://github.com/andru-kun/
 - **Test settings.** Runs WildRig for up to a minute to confirm the settings connect.
 - **Schedule.** Optional hours in which JAM never mines.
 - **Startup and power.** Start with Windows, start minimized in the tray and start mining automatically on every launch, keep the PC awake, and optionally turn the screen off when mining resumes.
-- **Silent background mode.** With "Start with Windows", "Start minimized" and "Start mining automatically" all on, press F12 three times to make JAM vanish completely: no window, no taskbar button, no tray icon, while it keeps mining. Press F12 three times again, or reopen JAM, to bring it back. The choice is kept across restarts.
+- **Silent background mode.** With "Start with Windows", "Start minimized" and "Start mining automatically" all on, press Ctrl + Alt + H three times to make JAM vanish completely: no window, no taskbar button, no tray icon, while it keeps mining. Press Ctrl + Alt + H three times again, or reopen JAM, to bring it back. The choice is kept across restarts.
 - **Updates itself.** On launch JAM checks this repository's releases and installs a newer signed version. Your settings are kept.
 
 ## First launch
