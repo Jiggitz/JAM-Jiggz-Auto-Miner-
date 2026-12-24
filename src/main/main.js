@@ -13,6 +13,7 @@ const { ActivityTracker, decide, scheduleBlocks } = require('./activity');
 const { SensorProbe, resourceFile } = require('./winprobe');
 const { OutputStats, stripAnsi } = require('./output');
 const pool = require('./pool');
+const { EarningsTracker } = require('./earnings');
 const defender = require('./defender');
 const bench = require('./benchmark');
 const selfUpdate = require('./selfupdate');
@@ -20,7 +21,6 @@ const selfUpdate = require('./selfupdate');
 const AUTOSTART_FLAG = '--autostart';
 const MAX_LINES = 3000;
 const isWin = process.platform === 'win32';
-const launchedAtLogin = process.argv.includes(AUTOSTART_FLAG);
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -56,6 +56,9 @@ const state = {
 const lines = [];
 let keepAwakeId = null;
 let reconciling = false;
+// What this PC has earned since JAM was opened. Kept in memory only, so it starts at zero on every launch.
+let earnings = new EarningsTracker();
+let earningsWallet = null;
 let lastPoolFetch = 0;
 let poolBusy = false;
 let benchRun = null;
@@ -266,8 +269,14 @@ async function refreshPool(force = false) {
   poolBusy = true;
   lastPoolFetch = Date.now();
   try {
-    const summary = await pool.fetchSummary((u, o) => net.fetch(u, o), s.user);
-    summary.wallet = s.user.trim();
+    const wallet = s.user.trim();
+    const { account, price } = await pool.fetchRaw((u, o) => net.fetch(u, o), wallet);
+    const summary = pool.summarize(account, price);
+    summary.wallet = wallet;
+    // A different wallet is a different count, still from when JAM opened.
+    if (earningsWallet !== wallet) { earnings = new EarningsTracker(earnings.since); earningsWallet = wallet; }
+    earnings.sample(account, { worker: s.worker.trim(), mining: state.phase === 'mining' });
+    summary.thisPc = { ...earnings.total(), needsWorkerName: !s.worker.trim() && summary.workers.length > 1 };
     state.pool = summary;
     state.poolError = null;
   } catch (err) {
@@ -422,14 +431,13 @@ function createWindow(show) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  // Once mining has been started, X and minimise tuck JAM into the tray instead.
+  // X and minimise always tuck JAM into the tray. Quit is in the tray menu.
   win.on('close', (e) => {
-    if (quitting || !state.started) return;
+    if (quitting) return;
     e.preventDefault();
     hideToTray();
   });
   win.on('minimize', (e) => {
-    if (!state.started) return;
     e.preventDefault();
     hideToTray();
   });
@@ -442,7 +450,7 @@ function hideToTray() {
   win.hide();
   const s = store.get();
   if (!s.trayHintShown && Notification.isSupported()) {
-    new Notification({ title: 'JAM is still running', body: 'Mining continues from the system tray. Right-click the JAM icon for Pause, Mine now and Quit.' }).show();
+    new Notification({ title: 'JAM is still running', body: 'JAM stays in the system tray. Right-click its icon for Pause, Mine now and Quit.' }).show();
     store.save({ trayHintShown: true });
   }
 }
@@ -585,7 +593,7 @@ function readRules() {
 
 // --------------------------------------------------------------- lifecycle
 app.on('second-instance', showWindow);
-app.on('window-all-closed', () => { if (!state.started) quit(); });
+app.on('window-all-closed', () => { /* JAM stays in the tray; Quit is in the tray menu */ });
 app.on('before-quit', () => { quitting = true; });
 
 app.whenReady().then(async () => {
@@ -602,8 +610,9 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
   updateTray();
 
-  // Started by Windows: show the window unless "Start minimized" is on.
-  const startHidden = (launchedAtLogin && store.get().startMinimized) || store.get().resumeAfterUpdate;
+  // "Start minimized" applies to every launch, whoever starts JAM. Opening JAM
+  // again while it is running in the tray still shows the window (second-instance).
+  const startHidden = store.get().startMinimized || store.get().resumeAfterUpdate;
   createWindow(!startHidden);
   probe.start('', 2000);
   await stopLeftoverMiner(); // if JAM was closed abruptly last time
@@ -620,7 +629,8 @@ app.whenReady().then(async () => {
 
   const resume = store.get().resumeAfterUpdate;
   if (resume) store.save({ resumeAfterUpdate: false });
-  if (resume || (launchedAtLogin && store.get().autoStartMining)) await startMining();
+  // Automatic mining also applies to every launch.
+  if (resume || store.get().autoStartMining) await startMining();
 
   // JAM's own updates, from its GitHub releases.
   selfUpdate.start({

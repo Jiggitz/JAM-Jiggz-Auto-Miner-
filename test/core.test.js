@@ -348,3 +348,67 @@ test('defender: outcomes are explained in plain words, never as a raw command', 
   assert.match(script, /'C:\\Users\\O''Brien\\JAM\\wildrig'/);
   assert.ok(!/Set-MpPreference|DisableRealtime/i.test(script), 'only ever a folder exclusion');
 });
+
+// ------------------------------------------------------------- earnings
+const { EarningsTracker, epochStart, epochAmounts } = require('../src/main/earnings');
+const H = 3600000;
+const T0 = Date.UTC(2026, 11, 24, 2, 0, 0);
+const label = (start) => { const f = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'; return `${f(start)} .. ${f(start + H)}`; };
+const acct = (workers, pending = [], credited = []) => ({
+  connected_workers: Object.entries(workers).map(([worker_name, rate]) => ({ worker_name, gpu_info: rate == null ? [] : [{ name: 'GPU', hashrate: rate }] })),
+  pending_rewards: { epochs: pending.map(([start, amount]) => ({ epoch_label: label(start), amount, coin_type: 'pearl' })) },
+  balance_transactions: credited.map(([start, amount]) => ({ amount, reason: `Epoch ${label(start)} credit`, timestamp: start + 2 * H, coin_type: 'pearl' })),
+});
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test('earnings: reads the hour out of the pool\'s wording', () => {
+  assert.equal(epochStart('Epoch 2026-12-23 22:00:00 UTC .. 2026-12-23 23:00:00 UTC credit'), Date.UTC(2026, 11, 23, 22));
+  assert.equal(epochStart('Payout'), null);
+  // An hour that is both pending and credited is counted once.
+  const m = epochAmounts(acct({}, [[T0, 0.1]], [[T0, 0.1]]));
+  close(m.get(T0), 0.1);
+});
+
+test('earnings: this PC gets its share of an hour the pool has priced', () => {
+  const t = new EarningsTracker(T0);
+  for (let i = 0; i <= 60; i++) t.sample(acct({ Rob: 50, Mikka: 50 }), { worker: 'Rob', mining: true, now: T0 + i * 60000 });
+  t.sample(acct({ Rob: 50, Mikka: 50 }, [[T0, 0.2]]), { worker: 'Rob', mining: true, now: T0 + H + 1000 });
+  close(t.total().settledPrl, 0.1);
+});
+
+test('earnings: time paused earns nothing, and the other PC is not counted', () => {
+  const t = new EarningsTracker(T0);
+  for (let i = 0; i <= 60; i++) t.sample(acct({ Rob: 50, Mikka: 50 }), { worker: 'Rob', mining: i < 30, now: T0 + i * 60000 });
+  t.sample(acct({ Mikka: 50 }, [[T0, 0.2]]), { worker: 'Rob', mining: false, now: T0 + H + 1000 });
+  close(t.total().prl, 0.05);
+});
+
+test('earnings: an hour JAM only saw part of is counted for that part', () => {
+  const t = new EarningsTracker(T0 + H / 2);
+  for (let i = 30; i <= 60; i++) t.sample(acct({ Rob: 50 }), { worker: 'Rob', mining: true, now: T0 + i * 60000 });
+  t.sample(acct({ Rob: 50 }, [[T0, 0.2]]), { worker: 'Rob', mining: true, now: T0 + H + 1000 });
+  close(t.total().settledPrl, 0.1);
+});
+
+test('earnings: hours not priced yet use the latest known rate, and start at zero', () => {
+  const t = new EarningsTracker(T0);
+  assert.equal(t.total().prl, 0);
+  assert.equal(t.total().known, false);
+  // The last priced hour paid 0.2 to a wallet now running 100 H/s; this PC is half of it.
+  for (let i = 0; i <= 30; i++) t.sample(acct({ Rob: 50, Mikka: 50 }, [[T0 - 2 * H, 0.2]]), { worker: 'Rob', mining: true, now: T0 + i * 60000 });
+  const r = t.total();
+  assert.equal(r.known, true);
+  close(r.estimatedPrl, 0.05);
+});
+
+test('earnings: a worker with no figure yet keeps its last one; no name and one worker means this PC', () => {
+  const t = new EarningsTracker(T0);
+  t.sample(acct({ Rob: 50 }), { worker: '', mining: true, now: T0 });
+  t.sample(acct({ Rob: null }), { worker: '', mining: true, now: T0 + 60000 });
+  t.sample(acct({ Rob: 50 }, [[T0, 0.3]]), { worker: '', mining: true, now: T0 + 120000 });
+  close(t.total().settledPrl, 0.3 * (120000 / H));
+  // With two workers and no name, JAM can't tell which is this PC.
+  const u = new EarningsTracker(T0);
+  for (let i = 0; i <= 10; i++) u.sample(acct({ A: 50, B: 50 }, [[T0, 0.3]]), { worker: '', mining: true, now: T0 + i * 60000 });
+  assert.equal(u.total().prl, 0);
+});
