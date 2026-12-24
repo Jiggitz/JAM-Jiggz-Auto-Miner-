@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, shell, net, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, shell, net, Notification, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -14,6 +14,7 @@ const { SensorProbe, resourceFile } = require('./winprobe');
 const { OutputStats, stripAnsi } = require('./output');
 const pool = require('./pool');
 const { EarningsTracker } = require('./earnings');
+const { canEnterBackground, MultiPress } = require('./background');
 const defender = require('./defender');
 const bench = require('./benchmark');
 const selfUpdate = require('./selfupdate');
@@ -27,6 +28,8 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 let win = null;
 let tray = null;
 let quitting = false;
+const hotkey = new MultiPress(3, 2000); // F12 ×3 toggles silent background mode
+let hotkeyArmed = false;
 let store;
 let wildrig;
 const miner = new Miner();
@@ -88,6 +91,7 @@ function publicStatus() {
     system: { cpuLoad: cpuLoad(), memUsed: 1 - os.freemem() / os.totalmem() },
     pool: state.pool, poolError: state.poolError, poolSupported: pool.isSupportedPool(s.url),
     defender: state.defender, platformSupported: isWin, appUpdate: state.appUpdate,
+    background: { on: s.silentBackground, available: canEnterBackground(s), hotkeyArmed },
   };
 }
 
@@ -456,8 +460,61 @@ function hideToTray() {
 }
 
 function showWindow() {
+  // Bringing the window up also leaves silent-background mode, so the user always
+  // has a way back in: double-clicking JAM again restores everything.
+  if (store && store.get().silentBackground) { setBackground(false); return; }
   if (!win) createWindow(true);
-  else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  else { if (win.isMinimized()) win.restore(); win.setSkipTaskbar(false); win.show(); win.focus(); }
+}
+
+// ------------------------------------------------------- silent background mode
+function createTray() {
+  if (tray) return;
+  tray = new Tray(nativeImage.createFromPath(assetPath('tray-stopped.png')));
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+  trayKey = '';
+  updateTray();
+}
+
+function destroyTray() {
+  if (!tray) return;
+  tray.destroy();
+  tray = null;
+}
+
+// Turn silent background on/off: no window, no taskbar button, no tray icon when on.
+// Mining carries on throughout. The choice is saved so a restart keeps it.
+function setBackground(on) {
+  if (!store) return;
+  store.save({ silentBackground: Boolean(on) });
+  if (on) {
+    destroyTray();
+    if (win) { win.setSkipTaskbar(true); win.hide(); }
+  } else {
+    createTray();
+    if (!win) createWindow(true);
+    else { win.setSkipTaskbar(false); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  }
+  armHotkey();
+  broadcast();
+}
+
+function onHotkey() {
+  if (!hotkey.press()) return;
+  const s = store.get();
+  if (s.silentBackground) setBackground(false);
+  else if (canEnterBackground(s)) setBackground(true);
+}
+
+// F12 is captured system-wide only while the feature is usable: all three start-up
+// options on, or JAM already in background (so there is always a way back out).
+function armHotkey() {
+  const s = store.get();
+  const want = canEnterBackground(s) || s.silentBackground;
+  globalShortcut.unregister('F12');
+  hotkeyArmed = want ? globalShortcut.register('F12', onHotkey) : false;
+  return hotkeyArmed;
 }
 
 const PHASE_TEXT = {
@@ -536,6 +593,8 @@ function registerIpc() {
     const s = store.save(patch || {});
     tracker.configure(s);
     applyLoginItem();
+    // Turning a start-up option on or off can arm or disarm the F12 background hotkey.
+    if (canEnterBackground(before) !== canEnterBackground(s)) armHotkey();
     const miningKeys = ['algo', 'url', 'user', 'worker', 'pass', 'intensity', 'custom', 'gpuList', 'tempLimit', 'backupUrl', 'backupUser', 'restartDelaySeconds'];
     const changed = miningKeys.some((k) => before[k] !== s[k]);
     if (changed && miner.running) {
@@ -595,6 +654,7 @@ function readRules() {
 app.on('second-instance', showWindow);
 app.on('window-all-closed', () => { /* JAM stays in the tray; Quit is in the tray menu */ });
 app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.whenReady().then(async () => {
   if (isWin) app.setAppUserModelId('com.jiggitz.jam');
@@ -605,15 +665,17 @@ app.whenReady().then(async () => {
   registerIpc();
   applyLoginItem();
 
-  tray = new Tray(nativeImage.createFromPath(assetPath('tray-stopped.png')));
-  tray.on('click', showWindow);
-  tray.on('double-click', showWindow);
-  updateTray();
+  // Silent background mode, kept from last time: come up with no window, no taskbar
+  // button and no tray icon. Only offered when all three start-up options are on.
+  const background = store.get().silentBackground && canEnterBackground(store.get());
+  if (!background) createTray();
+  armHotkey();
 
   // "Start minimized" applies to every launch, whoever starts JAM. Opening JAM
   // again while it is running in the tray still shows the window (second-instance).
-  const startHidden = store.get().startMinimized || store.get().resumeAfterUpdate;
+  const startHidden = background || store.get().startMinimized || store.get().resumeAfterUpdate;
   createWindow(!startHidden);
+  if (background && win) win.setSkipTaskbar(true);
   probe.start('', 2000);
   await stopLeftoverMiner(); // if JAM was closed abruptly last time
 

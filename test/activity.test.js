@@ -77,3 +77,41 @@ test('schedule windows, including ones that pass midnight', () => {
   assert.equal(scheduleBlocks(night, at(12)), false);
   assert.equal(scheduleBlocks({ ...night, enabled: false }, at(23)), false);
 });
+
+test('a background program using the GPU in brief bursts does not keep an idle PC paused', () => {
+  // Reproduces the silent-stall: a program (e.g. an antivirus sweep) uses the GPU for
+  // ~6 s each minute. Mining must resume between bursts, not stay paused forever.
+  const { GPU_GRACE_MS } = require('../src/main/activity');
+  const t = new ActivityTracker({ resumeAfterMinutes: 1, gpuThreshold: 25 });
+  let now = T0;
+  let everMinedAfterFirstBurst = false;
+  for (let cycle = 0; cycle < 5; cycle++) {
+    // 6 s of GPU use (person long gone, so idle keeps climbing).
+    for (let i = 0; i < 3; i++) { now += 2000; t.update(now, { idleSeconds: 3600, otherGpu: 70 }); }
+    // The rest of the minute idle. Well after the grace, mining is allowed again.
+    now += GPU_GRACE_MS + 2000;
+    if (!t.update(now, { idleSeconds: 3600, otherGpu: 2 }).present) everMinedAfterFirstBurst = true;
+    now += 40000;
+    t.update(now, { idleSeconds: 3600, otherGpu: 2 });
+  }
+  assert.equal(everMinedAfterFirstBurst, true);
+});
+
+test('GPU competition holds the pause only while it lasts, plus a short grace', () => {
+  const { GPU_GRACE_MS } = require('../src/main/activity');
+  const t = new ActivityTracker({ resumeAfterMinutes: 10, gpuThreshold: 25 });
+  for (let i = 0; i < 3; i++) t.update(T0 + i * 2000, { idleSeconds: 3600, otherGpu: 80 });
+  assert.equal(t.update(T0 + 4000, { idleSeconds: 3600, otherGpu: 80 }).present, true);
+  // Within the grace after it stops: still paused.
+  assert.equal(t.update(T0 + 4000 + GPU_GRACE_MS - 1000, { idleSeconds: 3600, otherGpu: 1 }).present, true);
+  // Past the grace: mining, even though the long input wait hasn't elapsed (person is away).
+  assert.equal(t.update(T0 + 4000 + GPU_GRACE_MS + 1000, { idleSeconds: 3600, otherGpu: 1 }).present, false);
+});
+
+test('a person at the desk still holds the pause for the full resume wait', () => {
+  // The GPU change must not shorten the wait after real mouse/keyboard use.
+  const t = new ActivityTracker({ resumeAfterMinutes: 2 });
+  t.update(T0, { idleSeconds: 0 });
+  assert.equal(t.update(T0 + 90000, { idleSeconds: 90 }).present, true);
+  assert.equal(t.update(T0 + 2 * min + 1, { idleSeconds: 121 }).present, false);
+});
